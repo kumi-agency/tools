@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/interrupt.rs"]
+mod interrupt;
 #[path = "common/shell.rs"]
 mod shell;
 
@@ -10,7 +12,9 @@ use std::time::{Duration, Instant};
 
 use common::{ard, directory, isolate, text};
 use serde_json::{Value, json};
-use shell::{bash, shells};
+use shell::bash;
+#[cfg(unix)]
+use shell::shells;
 
 fn project(name: &str) -> PathBuf {
     let dir = directory(&format!("search_stdin_{name}"));
@@ -706,21 +710,19 @@ fn binary_input_is_an_error() {
     assert_eq!(result(&output), (2, expected));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_signal_ends_an_endless_stream_with_what_was_found() {
-    use std::os::unix::process::ExitStatusExt;
-
     let dir = project("signal");
     let (reader, writer) = filled(b"x 15\n");
     let mut command = ard(&["search", "15"]);
     command.current_dir(&dir).stdin(reader);
+    interrupt::prepare(&mut command);
     let child = command.stdout(Stdio::piped()).spawn().unwrap();
     std::thread::sleep(Duration::from_millis(700));
-    unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    interrupt::send(&child);
     let output = child.wait_with_output().unwrap();
     drop(writer);
-    assert_eq!(output.status.signal(), Some(libc::SIGTERM));
+    assert!(interrupt::has_ended(output.status), "{output:?}");
     let expected = "1 match in stdin | interrupted before the input ended\n1:\tx 15\n";
     assert_eq!(text(&output.stdout), expected);
 }

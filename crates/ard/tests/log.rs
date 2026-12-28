@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/interrupt.rs"]
+mod interrupt;
 #[path = "common/shell.rs"]
 mod shell;
 
@@ -377,23 +379,21 @@ fn the_command_is_never_stopped_by_ard() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_signal_ends_an_endless_stream_with_what_was_read() {
-    use std::os::unix::process::ExitStatusExt;
-
     let mut command = ard(&[]);
     command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    interrupt::prepare(&mut command);
     let mut child = command.spawn().unwrap();
     let mut input = child.stdin.take().unwrap();
     input
         .write_all(b"still running\nerror: it broke\n")
         .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(500));
-    unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    interrupt::send(&child);
     let output = child.wait_with_output().unwrap();
     drop(input);
-    assert_eq!(output.status.signal(), Some(libc::SIGTERM));
+    assert!(interrupt::has_ended(output.status), "{output:?}");
     let expected = format!(
         "stdin: 2 lines | interrupted before the input ended | {EXIT_CODE_NOTE}\n\
          still running\nerror: it broke\n"

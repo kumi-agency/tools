@@ -10,6 +10,10 @@ fn main() {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
+    #[cfg(windows)]
+    if env::args().nth(1).as_deref() == Some("/D") {
+        exit(shell_of_git());
+    }
     let args: Vec<String> = env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let mut out = io::stdout().lock();
@@ -40,6 +44,15 @@ fn main() {
             exit(code.parse().unwrap());
         }
         ["cat"] | ["apply"] => drop(io::copy(&mut io::stdin(), &mut out)),
+        ["seq", first, last] => {
+            for n in first.parse::<u32>().unwrap()..=last.parse().unwrap() {
+                writeln!(out, "{n}").unwrap();
+            }
+        }
+        ["count"] => {
+            let count = io::copy(&mut io::stdin(), &mut io::sink()).unwrap();
+            writeln!(out, "{count}").unwrap();
+        }
         ["upper"] => {
             let mut text = String::new();
             io::stdin().read_to_string(&mut text).unwrap();
@@ -77,6 +90,23 @@ fn main() {
             writeln!(out, "holding").unwrap();
             out.flush().unwrap();
             sleep(millis);
+        }
+        #[cfg(windows)]
+        ["clean", millis] => {
+            use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+            static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            unsafe extern "system" fn handle(_event: u32) -> i32 {
+                ASKED.store(true, std::sync::atomic::Ordering::SeqCst);
+                1
+            }
+            assert_ne!(unsafe { SetConsoleCtrlHandler(Some(handle), 1) }, 0);
+            writeln!(out, "set").unwrap();
+            out.flush().unwrap();
+            while millis == "never" || !ASKED.load(std::sync::atomic::Ordering::SeqCst) {
+                sleep("5");
+            }
+            sleep(millis);
+            writeln!(out, "cleaned").unwrap();
         }
         ["nest", file, millis] => {
             note(file);
@@ -162,4 +192,28 @@ fn append(file: &str, text: &str) {
     let mut options = OpenOptions::new();
     let mut file = options.append(true).create(true).open(file).unwrap();
     file.write_all(text.as_bytes()).unwrap();
+}
+
+#[cfg(windows)]
+fn shell_of_git() -> i32 {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCommandLineW() -> *const u16;
+    }
+    let line = unsafe {
+        let start = GetCommandLineW();
+        let length = (0..).take_while(|at| *start.add(*at) != 0).count();
+        String::from_utf16(std::slice::from_raw_parts(start, length)).unwrap()
+    };
+    let text = line.split_once("/C \"").unwrap().1;
+    let text = text.strip_suffix('"').unwrap();
+    let programs = std::path::Path::new(r"C:\Program Files\Git\usr\bin");
+    let path = env::var_os("PATH").unwrap_or_default();
+    let path = env::split_paths(&path).chain([programs.to_owned()]);
+    let status = Command::new(programs.join("bash.exe"))
+        .args(["-c", "text=$AID_TEXT; unset AID_TEXT; eval \"$text\"", "sh"])
+        .env("AID_TEXT", text)
+        .env("PATH", env::join_paths(path).unwrap())
+        .status();
+    status.unwrap().code().unwrap()
 }

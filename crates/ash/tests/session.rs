@@ -1,5 +1,6 @@
 mod common;
 
+use std::env::consts::EXE_SUFFIX;
 use std::path::Path;
 use std::process::Stdio;
 use std::thread;
@@ -36,7 +37,7 @@ fn the_directory_holds_for_later_calls() {
 
     let output = workspace.line("cd sub");
     assert_eq!(output.exit, 125);
-    let sub = shown(&workspace.path("a/sub"));
+    let sub = common::quoted(&shown(&workspace.path("a/sub")));
     let hint = format!(
         "use: ash run -C {sub} -- PROGRAM\nor, for all commands that follow: ash use {sub}\n"
     );
@@ -195,7 +196,7 @@ fn the_option_wins_over_the_variable() {
 
 #[test]
 fn names_stand_for_directories_with_variables() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let (a, b) = (workspace.path("a"), workspace.path("b"));
     let output = workspace.run(&["bind", "api", "a", "--env", "V=secret a", "--env", "W=1"]);
     assert_eq!(
@@ -274,7 +275,7 @@ fn targets_run_in_the_order_of_the_command_line() {
             None => result["dir"]
                 .as_str()
                 .unwrap()
-                .rsplit('/')
+                .rsplit(['/', '\\'])
                 .next()
                 .unwrap()
                 .to_owned(),
@@ -389,7 +390,7 @@ fn the_state_at_a_glance() {
 
 #[test]
 fn the_end_leaves_nothing() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     workspace.run(&["use", "a"]);
     workspace.aid(&["out", "x"]);
     workspace.run(&["run", "-C", ".", "--", "aid", "fail", "3", "reason"]);
@@ -586,7 +587,7 @@ fn what_an_end_has_left_over_is_cleaned_up() {
 
 #[test]
 fn a_process_with_a_used_number_is_left_alone() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let shell = "env -i PATH=\"$PATH\" aid hold pids 60000 > hold.log 2>&1 &";
     workspace.run(&["run", "--shell", shell]);
     let processes = workspace.noted("pids", 1);
@@ -679,7 +680,7 @@ fn each_workspace_has_a_directory_of_its_own() {
 fn ash_again_goes_by_the_directory_of_its_workspace() {
     let workspace = workspaces();
     let ash = |dir: &str, args: &[&str]| call_from(&workspace, dir, &[], args);
-    let check = workspace.path("check");
+    let check = workspace.path(&format!("check{EXE_SUFFIX}"));
     std::fs::copy(env!("CARGO_BIN_EXE_aid"), &check).unwrap();
     let check = shown(&check);
     ash("a", &["use", "src", "--env", "X=1"]);
@@ -800,15 +801,16 @@ fn each_workspace_hears_of_its_own_expired_directory() {
         assert!(output.error.ends_with(&hint), "{}", output.error);
     };
     let (a, b) = (dir("a/src"), dir("b/src"));
-    refuses("a", &format!("{a} --env X=VALUE"));
-    refuses("b", &b);
+    let hint = |args: &[&str]| ash::text::command_line(args);
+    refuses("a", &hint(&[&a, "--env", "X=VALUE"]));
+    refuses("b", &hint(&[&b]));
     let status = ash("b", &["status", "--json"]).json();
     assert_eq!(status["data"]["expired"]["cwd"], b);
     assert!(!status.to_string().contains(&a), "{status}");
     assert_eq!(ash("a/inner", &pwd).body().trim(), dir("a/inner"));
     assert_eq!(ash("a", &["use", "src"]).exit, 0);
     assert_eq!(ash("a", &pwd).body().trim(), a);
-    refuses("b", &b);
+    refuses("b", &hint(&[&b]));
     assert_eq!(state(&workspace)["expired"]["cwd"], Value::Null);
     assert_eq!(ash("b", &["use", "src"]).exit, 0);
     assert_eq!(ash("b", &pwd).body().trim(), b);
@@ -828,7 +830,10 @@ fn two_workspaces_choose_at_the_same_time() {
                     assert_eq!(call_from(workspace, name, &[], &args).exit, 0);
                     let args = ["run", "aid pwd && aid env X"];
                     let output = call_from(workspace, name, &[], &args);
-                    let dir = workspace.path(name).join(dir).canonicalize().unwrap();
+                    let dir = match dir {
+                        "." => workspace.path(name),
+                        dir => workspace.path(name).join(dir),
+                    };
                     let expected = format!("{}\nX={name}{at}\n", shown(&dir));
                     assert_eq!(output.body(), expected);
                 }
@@ -841,7 +846,7 @@ const SHORT: [(&str, &str); 1] = [("ASH_SESSION_TTL", "1s")];
 
 #[test]
 fn an_expired_session_does_not_run_in_another_directory() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let run = |args: &[&str]| run_with(&workspace, &SHORT, args);
     run(&["use", "a", "--env", "X=secret"]);
     run(&["bind", "web", "b"]);
@@ -853,7 +858,8 @@ fn an_expired_session_does_not_run_in_another_directory() {
     for _ in 0..2 {
         let output = run(&["run", "--", "aid", "touch", "../ran"]);
         assert_eq!(output.exit, 125, "{output:?}");
-        let hint = format!("to go on there: ash use {a} --env X=VALUE\n");
+        let args = ash::text::command_line(&["use", &a, "--env", "X=VALUE"]);
+        let hint = format!("to go on there: ash {args}\n");
         assert!(
             output
                 .error
@@ -919,7 +925,7 @@ fn a_session_in_use_does_not_expire() {
 
 #[test]
 fn other_sessions_are_cleaned_up_by_their_own_limit() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let short = [("ASH_SESSION", "short"), SHORT[0]];
     run_with(&workspace, &short, &["use", "a"]);
     let shell = "aid hold ../pids 60000 > hold.log 2>&1 &";

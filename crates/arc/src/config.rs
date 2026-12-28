@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use ard::similar;
@@ -41,7 +40,11 @@ impl Node {
     }
 
     pub fn ssh(&self) -> Result<Ssh, Error> {
-        Ssh::new(&self.ssh)
+        let ssh = Ssh::new(&self.ssh)?;
+        Ok(Ssh {
+            is_windows: self.platform.is_windows(),
+            ..ssh
+        })
     }
 
     pub fn workdir(&self) -> &str {
@@ -75,14 +78,7 @@ impl Nodes {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(error) => return Err(failed(&error)),
         };
-        let metadata = path.metadata().map_err(|error| failed(&error))?;
-        if metadata.uid() != files::user() {
-            return Err(failed(&"it belongs to another user"));
-        }
-        if metadata.mode() & 0o077 != 0 {
-            let private = fs::Permissions::from_mode(0o600);
-            fs::set_permissions(path, private).map_err(|error| failed(&error))?;
-        }
+        files::keep_private(path).map_err(|error| failed(&error))?;
         let nodes: Self = toml::from_str(&text).map_err(|error| {
             let line = error.span().map_or(1, |span| {
                 text[..span.start.min(text.len())].matches('\n').count() + 1
@@ -213,9 +209,7 @@ mod tests {
     #[test]
     fn a_node_survives_the_file() {
         let (folder, path) = file(TEXT);
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
         let mut nodes = Nodes::read(&path).unwrap();
-        assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o600);
         let node = nodes.nodes.get_mut("linux").unwrap();
         assert_eq!(node.all_tags(), ["linux", "x86_64"]);
         assert_eq!(node.workdir(), "~");

@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 use super::git::Git;
 use super::jj::{AS_RECORDED, Jj};
 use super::patch::FilePatch;
+use crate::files::{self, with_slashes};
 use crate::lookup::is_name_before_file;
 use crate::model::{Error, ErrorCode};
 use crate::resume::{command_line, operand};
@@ -494,7 +495,7 @@ impl Found {
             whole.parent()?
         };
         let dir = start.ancestors().find(|dir| dir.is_dir())?;
-        let real = |path: &Path| path.canonicalize().ok();
+        let real = |path: &Path| files::real(path).ok();
         let by_name = Self::on_disk(dir);
         let by_link = real(dir).and_then(|dir| Self::on_disk(&dir));
         match (by_name, by_link) {
@@ -578,7 +579,7 @@ impl Places {
             let real = existing.canonicalize().ok()?.join(rest);
             below(&real, &root).or_else(|| below(&whole.canonicalize().ok()?, &root))
         });
-        found.ok_or_else(|| {
+        found.map(|path| with_slashes(&path)).ok_or_else(|| {
             failure(format!(
                 "'{}' is outside of the repository '{}'",
                 given.display(),
@@ -607,10 +608,7 @@ impl Places {
             .count();
         let up = base.components().skip(shared).map(|_| Component::ParentDir);
         let relative: PathBuf = up.chain(path.components().skip(shared)).collect();
-        match relative.to_str() {
-            Some(text) if cfg!(windows) => text.replace('\\', "/").into(),
-            _ => relative,
-        }
+        with_slashes(&relative)
     }
 }
 

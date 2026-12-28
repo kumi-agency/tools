@@ -149,7 +149,7 @@ impl Left {
             self.members.contains(member)
                 || match &self.detached {
                     Some(detached) => process::has_mark(member.pid, &detached.mark),
-                    None => process::is_from(*member, self.supervisor),
+                    None => process::is_from(*member, self.group, self.supervisor),
                 }
         };
         Self {

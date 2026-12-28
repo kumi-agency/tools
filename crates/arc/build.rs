@@ -18,7 +18,7 @@ fn main() {
     let mut sum: u64 = 0xcbf2_9ce4_8422_2325;
     for file in files {
         let text = fs::read(&file).unwrap_or_default();
-        let name = file.to_string_lossy().into_owned().into_bytes();
+        let name = file.to_string_lossy().replace('\\', "/").into_bytes();
         for byte in name.iter().chain([&0]).chain(&text) {
             sum = (sum ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
         }

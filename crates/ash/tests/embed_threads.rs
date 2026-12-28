@@ -58,7 +58,9 @@ fn many_threads_start_commands(state: &Path) {
                     assert!(run.is_ok(), "{run:?}");
                     let mut log = Vec::new();
                     host.raw(run.number, None, &mut log).unwrap();
-                    assert_eq!(log, format!("{thread}-{index}\n").into_bytes());
+                    let log = String::from_utf8(log).unwrap();
+                    assert_eq!(log.trim_end(), format!("{thread}-{index}"));
+                    assert!(log.ends_with('\n'));
                     run.number
                 };
                 (0..EACH).map(start).collect::<Vec<_>>()
@@ -74,6 +76,9 @@ fn many_threads_start_commands(state: &Path) {
     });
     let all = 1..=(THREADS * EACH) as u64;
     assert_eq!(numbers, all.collect());
+    if cfg!(windows) {
+        return;
+    }
     let has_children = || {
         let ps = |args: &[&str]| Command::new("ps").args(args).output().unwrap();
         let mut output = ps(&["-A", "-o", "ppid=,stat="]);
@@ -109,7 +114,9 @@ fn a_program_can_say_the_command_itself(state: &Path) {
 
 fn start_although_the_program_is_gone(state: &Path) {
     let host = open(state);
-    fs::remove_file(env::current_exe().unwrap()).unwrap();
+    if cfg!(unix) {
+        fs::remove_file(env::current_exe().unwrap()).unwrap();
+    }
     let run = host.start(embed::Command::shell(state, "echo x")).unwrap();
     let run = host.wait(run.number, Some(Duration::from_secs(20)));
     assert!(run.unwrap().is_ok());

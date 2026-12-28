@@ -167,14 +167,17 @@ fn quote(arg: &OsStr) -> Option<String> {
     if text.contains('"') || text.contains(r"\\") || text.ends_with('\\') {
         return (!text.contains('\'')).then(|| format!("'{text}'"));
     }
-    let is_plain = |c: char| c.is_alphanumeric() || "_-./:+".contains(c);
-    Some(if !text.is_empty() && text.chars().all(is_plain) {
-        text.to_owned()
-    } else if text.contains(['$', '`']) && !text.contains('\'') {
-        format!("'{text}'")
-    } else {
-        format!("\"{text}\"")
-    })
+    let is_plain = |c: char| c.is_alphanumeric() || "_-./:+@#".contains(c);
+    let is_special = text.starts_with(['@', '#']);
+    Some(
+        if !text.is_empty() && !is_special && text.chars().all(is_plain) {
+            text.to_owned()
+        } else if text.contains(['$', '`']) && !text.contains('\'') {
+            format!("'{text}'")
+        } else {
+            format!("\"{text}\"")
+        },
+    )
 }
 
 pub fn json_args(args: &[OsString]) -> Option<Vec<String>> {
@@ -270,6 +273,8 @@ mod tests {
             ("src/a.rs", "src/a.rs"),
             (r"src\a.rs", r#""src\a.rs""#),
             ("a b.rs", r#""a b.rs""#),
+            ("a@b", "a@b"),
+            ("@a", r#""@a""#),
             ("$x.rs", "'$x.rs'"),
             (r#""a\s"#, r#"'"a\s'"#),
             (r"a\\b", r"'a\\b'"),

@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fmt;
+use std::net::IpAddr;
 
 use ash::embed::Status as JobStatus;
 use ash::text::Text;
@@ -24,6 +25,7 @@ pub enum Request {
     Log(Log),
     Stop(Stop),
     Status(Status),
+    Reach { host: String, port: u16 },
     Push(Push),
     Pull(Pull),
 }
@@ -80,6 +82,17 @@ pub enum Form {
     Line(String),
     Shell(String),
     Script(Script),
+}
+
+impl Form {
+    pub fn is_unicode(&self) -> bool {
+        let words = match self {
+            Self::Program(words) => words,
+            Self::Script(script) => &script.args,
+            Self::Line(_) | Self::Shell(_) => return true,
+        };
+        words.iter().all(|word| word.0.to_str().is_some())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -178,6 +191,7 @@ pub enum Reply {
     Done,
     Started { run: u64 },
     Answer(Answer),
+    Reached(Result<IpAddr, String>),
     Others(Vec<Text>),
     Wanted(Vec<u32>),
     Pushed(Pushed),
@@ -194,6 +208,7 @@ pub struct Pushed {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Found {
     pub is_directory: bool,
+    pub has_modes: bool,
     pub notes: Vec<String>,
 }
 

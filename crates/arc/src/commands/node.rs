@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
@@ -70,9 +70,10 @@ fn add(context: &Context, args: NodeAddArgs) -> Result<Response, Error> {
     if is_taken(&known) {
         return Err(taken());
     }
-    let ssh = Ssh::new(&args.ssh)?;
+    let mut ssh = Ssh::new(&args.ssh)?;
     let runner = runner_binary(context, args.runner_binary)?;
     let platform = deploy::detect(&ssh)?;
+    ssh.is_windows = platform.is_windows();
     let mut connection = install_if_missing(context, &name, &ssh, runner.as_deref())?;
     let rtt = connection.ping()?;
     let mut machine = ask_machine(&mut connection, args.workdir.as_deref())?;
@@ -155,7 +156,7 @@ fn unexpected() -> Error {
 pub fn local_home(path: &str) -> Option<String> {
     let home = files::home().ok()?;
     let rest = Path::new(path).strip_prefix(&home).ok()?;
-    (home != Path::new("/")).then(|| rest.to_string_lossy().into_owned())
+    (home != Path::new("/")).then(|| rest.to_string_lossy().replace(MAIN_SEPARATOR, "/"))
 }
 
 fn check_survival(ssh: &Ssh) -> Result<(), Error> {
@@ -178,6 +179,12 @@ fn check_survival(ssh: &Ssh) -> Result<(), Error> {
     if plain.is_alive {
         ask(&Request::UseScope { on: false })?;
         return Ok(());
+    }
+    if ssh.is_windows {
+        let message = "the ssh server of this machine ends every process of a connection with it, \
+                       and lets none of them leave, so no job would outlive its connection\nthe \
+                       server that comes with Windows allows that, from version 8.1 on";
+        return Err(Error::new(ErrorCode::Survival, message));
     }
     let user = printable_name(&plain.user);
     let refused = |problem: &str, remedy: &str| {
@@ -250,7 +257,8 @@ impl Doctor {
             "ssh",
             node.ssh().and_then(|ssh| {
                 let platform = deploy::detect(&ssh)?;
-                Ok((ssh, platform))
+                let is_windows = platform.is_windows();
+                Ok((Ssh { is_windows, ..ssh }, platform))
             }),
             |_| format!("logs in as {} without a question", node.ssh),
         );

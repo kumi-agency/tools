@@ -10,7 +10,7 @@ use crate::model::{Error, ErrorCode};
 use crate::process::{self, Identity};
 use crate::protocol::{Left, Status};
 use crate::record::Record;
-use crate::session::{Session, first_run, private_folder};
+use crate::session::{IDENTITY, LOCK, Session, first_run, id_of, private_folder, replace};
 use crate::supervisor::{LAST_WAIT, STOP_GRACE, detached};
 
 pub const COMMAND: &str = "__sweep";
@@ -78,6 +78,9 @@ fn delete_if(session: &Session, holds: impl FnOnce() -> bool) -> Result<Ended, E
     if !holds() {
         return Ok(Ended::default());
     }
+    if cfg!(windows) {
+        return delete_in_place(session, lock);
+    }
     let folder = rename(session)?;
     drop(lock);
     let stopped = stop_all(&folder, &records(&folder, ALL), ALL);
@@ -92,6 +95,50 @@ fn delete_if(session: &Session, holds: impl FnOnce() -> bool) -> Result<Ended, E
         logs_deleted,
         ..Ended::default()
     })
+}
+
+fn delete_in_place(session: &Session, lock: File) -> Result<Ended, Error> {
+    let limit = session.begin_anew(None)?;
+    session.renew_id()?;
+    drop(lock);
+    let stopped = stop_all(&session.folder, &records(&session.folder, limit), limit);
+    let mut logs_deleted = 0;
+    let folders = ["logs", "runs"].map(|name| session.folder.join(name));
+    for file in folders.iter().flat_map(|folder| entries(folder)) {
+        if run_of(&file).is_some_and(|run| run >= limit) {
+            continue;
+        }
+        let is_deleted = process::patiently(|| fs::remove_file(&file)).is_ok();
+        logs_deleted += usize::from(is_deleted && is_whole(&file));
+    }
+    let lock = session.lock()?;
+    if session.is_empty() && session.state().is_ok_and(|state| state.is_unused()) {
+        delete_locked(&session.folder, lock);
+    }
+    Ok(Ended {
+        stopped,
+        logs_deleted,
+        ..Ended::default()
+    })
+}
+
+fn delete_locked(folder: &Path, lock: File) {
+    let is_kept = |path: &PathBuf| path.ends_with(LOCK) || path.ends_with(IDENTITY);
+    for path in entries(folder).filter(|path| !is_kept(path)) {
+        let _ = match path.is_dir() {
+            true => delete_folder(&path),
+            false => fs::remove_file(&path),
+        };
+    }
+    let id = folder.join(IDENTITY);
+    let text = fs::read(&id).unwrap_or_default();
+    if fs::remove_file(folder.join(LOCK)).is_err() {
+        return;
+    }
+    drop(lock);
+    if fs::remove_file(&id).is_ok() && fs::remove_dir(folder).is_err() {
+        let _ = replace(&id, &text);
+    }
 }
 
 fn delete_folder(folder: &Path) -> io::Result<()> {
@@ -172,7 +219,7 @@ fn run_of(file: &Path) -> Option<u64> {
 }
 
 pub fn strays(folder: &Path, records: &[Record]) -> Vec<(u64, Left)> {
-    let Some(id) = process::folder_id(folder) else {
+    let Some(id) = id_of(folder) else {
         return Vec::new();
     };
     let start = process::mark_of(id, 0);
@@ -280,6 +327,7 @@ fn start_sweeper(session: &Session) {
     let Ok(program) = process::own_program() else {
         return;
     };
+    process::keep_streams_private();
     let mut command = Command::new(program);
     command.arg(COMMAND).env_remove("ASH_SESSION_TTL");
     command.arg(&session.root);

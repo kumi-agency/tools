@@ -45,7 +45,7 @@ impl Default for How {
 impl Connection {
     pub fn open(ssh: &Ssh, how: How) -> Result<Self, Failure> {
         let start = Instant::now();
-        let command = deploy::runner_command(how.starts_jobs);
+        let command = deploy::runner_command(ssh.is_windows, how.starts_jobs);
         let stream = ssh.start(&command, how.reuse, false);
         let mut stream = stream.map_err(Failure::Error)?;
         let to: ChildStdin = stream.to.take().expect("it is there");
@@ -149,13 +149,14 @@ pub struct Peer<'a> {
 }
 
 pub fn connect(peer: &Peer, how: How) -> Result<(Connection, Option<String>), Error> {
-    let ssh = peer.node.ssh()?;
+    let mut ssh = peer.node.ssh()?;
     match Connection::open(&ssh, how) {
         Ok(connection) => return Ok((connection, None)),
         Err(Failure::Error(error)) => return Err(error),
         Err(Failure::NotInstalled { .. }) => {}
     }
     let platform = deploy::detect(&ssh)?;
+    ssh.is_windows = platform.is_windows();
     deploy::install(&ssh, platform, None)?;
     let note = format!("installed runner {VERSION} on {}", peer.name);
     Ok((open_installed(&ssh, how)?, Some(note)))
@@ -165,7 +166,7 @@ pub fn open_installed(ssh: &Ssh, how: How) -> Result<Connection, Error> {
     Connection::open(ssh, how).map_err(|failure| match failure {
         Failure::Error(error) => error,
         Failure::NotInstalled { said } => {
-            let message = format!("the runner was installed, but it does not start: {said}");
+            let message = format!("the runner is installed, but it does not start: {said}");
             Error::new(ErrorCode::Deploy, message)
         }
     })

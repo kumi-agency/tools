@@ -61,13 +61,17 @@ pub fn note(file: &Path, command: &str, printed: u64, shown: u64) -> io::Result<
     options.read(true).append(true).create(true);
     for _ in 0..10 {
         let mut to = options.open(file)?;
-        to.lock_shared()?;
+        match cfg!(windows) {
+            true => to.lock()?,
+            false => to.lock_shared()?,
+        }
         if !process::is_same_file(&to, file) {
             continue;
         }
         to.write_all(line.as_bytes())?;
-        if to.metadata()?.len() > COMPACT_AT {
-            to.unlock()?;
+        let is_long = to.metadata()?.len() > COMPACT_AT;
+        drop(to);
+        if is_long {
             compact(file)?;
         }
         return Ok(());
@@ -76,7 +80,7 @@ pub fn note(file: &Path, command: &str, printed: u64, shown: u64) -> io::Result<
 }
 
 fn compact(file: &Path) -> io::Result<()> {
-    let mut from = OpenOptions::new().read(true).append(true).open(file)?;
+    let mut from = OpenOptions::new().read(true).write(true).open(file)?;
     from.lock()?;
     if !process::is_same_file(&from, file) || from.metadata()?.len() <= COMPACT_AT {
         return Ok(());
@@ -99,6 +103,11 @@ fn compact(file: &Path) -> io::Result<()> {
         } = sum;
         let _ = writeln!(text, "{day} {command} {calls} {printed} {shown}");
     }
+    if cfg!(windows) {
+        from.rewind()?;
+        from.write_all(text.as_bytes())?;
+        return from.set_len(text.len() as u64);
+    }
     let new = file.with_extension(format!("{}.new", std::process::id()));
     process::private_file(&new)?.write_all(text.as_bytes())?;
     fs::rename(&new, file)
@@ -106,7 +115,12 @@ fn compact(file: &Path) -> io::Result<()> {
 
 pub fn read(file: &Path) -> io::Result<Sums> {
     match File::open(file) {
-        Ok(mut file) => read_from(&mut file),
+        Ok(mut file) => {
+            if cfg!(windows) {
+                file.lock_shared()?;
+            }
+            read_from(&mut file)
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Sums::new()),
         Err(error) => Err(error),
     }

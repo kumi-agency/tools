@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::fmt;
 use std::io::{self, Read};
+#[cfg(unix)]
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -9,10 +10,12 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(unix)]
 use crate::files;
 use crate::model::{Error, ErrorCode, printable};
 
 const CONNECT_SECONDS: u32 = 10;
+#[cfg(unix)]
 const KEEP_SECONDS: u32 = 120;
 const MAX_SAID: usize = 8 << 10;
 const FAILED: i32 = 255;
@@ -47,6 +50,7 @@ pub enum Answers {
 #[derive(Debug, Clone)]
 pub struct Ssh {
     pub destination: String,
+    pub is_windows: bool,
 }
 
 impl Ssh {
@@ -62,6 +66,7 @@ impl Ssh {
         }
         Ok(Self {
             destination: destination.to_owned(),
+            is_windows: false,
         })
     }
 
@@ -71,7 +76,7 @@ impl Ssh {
             ssh.args(["-o", "Compression=yes"]);
         }
         ssh.arg("--").arg(&self.destination).arg(command);
-        std::os::unix::process::CommandExt::process_group(&mut ssh, 0);
+        set_apart(&mut ssh);
         self.spawn(ssh)
     }
 
@@ -159,6 +164,12 @@ impl Ssh {
         })
     }
 
+    #[cfg(windows)]
+    fn sharing(&self, _reuse: Reuse) -> Result<Vec<OsString>, Error> {
+        Ok(Vec::new())
+    }
+
+    #[cfg(unix)]
     fn sharing(&self, reuse: Reuse) -> Result<Vec<OsString>, Error> {
         let option = |name: &str, value: OsString| {
             let mut option = OsString::from(format!("{name}="));
@@ -184,6 +195,7 @@ impl Ssh {
         Ok(options.concat())
     }
 
+    #[cfg(unix)]
     fn shares_already(&self) -> Result<bool, Error> {
         let mut ssh = Command::new("ssh");
         ssh.args(["-G", "--"]).arg(&self.destination);
@@ -209,6 +221,19 @@ fn cannot_start(error: io::Error) -> Error {
     Error::io(message)
 }
 
+#[cfg(unix)]
+fn set_apart(command: &mut Command) {
+    std::os::unix::process::CommandExt::process_group(command, 0);
+}
+
+#[cfg(windows)]
+fn set_apart(command: &mut Command) {
+    use windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
+
+    std::os::windows::process::CommandExt::creation_flags(command, CREATE_NEW_PROCESS_GROUP);
+}
+
+#[cfg(unix)]
 fn sockets() -> Result<PathBuf, Error> {
     let folder = PathBuf::from(format!("/tmp/arc-{}", files::user()));
     files::private_folder(&folder)?;

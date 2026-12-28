@@ -1,5 +1,6 @@
+use std::io;
 use std::num::NonZeroUsize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
@@ -34,6 +35,23 @@ pub(crate) fn walk(root: &Path, filter: Filter) -> WalkBuilder {
 
 pub(crate) fn shown_path(path: &Path) -> &Path {
     path.strip_prefix(".").unwrap_or(path)
+}
+
+pub(crate) fn real(path: &Path) -> io::Result<PathBuf> {
+    let real = path.canonicalize()?;
+    Ok(
+        match real.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+            Some(plain) if cfg!(windows) && !plain.starts_with("UNC") => plain.into(),
+            _ => real,
+        },
+    )
+}
+
+pub(crate) fn with_slashes(path: &Path) -> PathBuf {
+    match path.to_str() {
+        Some(text) if cfg!(windows) && !text.starts_with(r"\\") => text.replace('\\', "/").into(),
+        _ => path.to_owned(),
+    }
 }
 
 pub(crate) fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {

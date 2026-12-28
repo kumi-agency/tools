@@ -1,12 +1,11 @@
 mod common;
 
-use std::fs;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{Bench, Output, until};
+use common::{Bench, Output, STOPS, can_be_stopped, stop, until};
 
 const JOB: &str = "echo begun >> ~/begun; for i in 1 2 3; do sleep 1; echo step $i; done; exit 3";
 
@@ -15,6 +14,7 @@ fn job(bench: &Bench) -> Command {
 }
 
 fn start(mut command: Command) -> Child {
+    can_be_stopped(&mut command);
     command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -49,10 +49,6 @@ fn end(mut child: Child) -> Output {
 fn begins(bench: &Bench) {
     until("the job begins", || bench.far.join("begun").exists());
     thread::sleep(Duration::from_millis(500));
-}
-
-fn signal(child: &Child, signal: i32) {
-    unsafe { libc::kill(child.id() as i32, signal) };
 }
 
 fn has_result(bench: &Bench, job: &str) {
@@ -105,18 +101,17 @@ fn a_cable_that_is_pulled_out_is_noticed() {
 
 #[test]
 fn a_signal_ends_arc_and_not_the_job() {
-    for (number, name) in [(libc::SIGTERM, "TERM"), (libc::SIGINT, "INT")] {
+    for number in STOPS {
         let bench = Bench::new();
         let child = start(job(&bench));
         begins(&bench);
         thread::sleep(Duration::from_millis(200));
-        signal(&child, number);
+        stop(&child, number);
         end(child)
             .failed(128 + number)
             .says("box#1 goes on")
             .says("`arc wait box#1`")
             .says("`arc stop box#1`");
-        eprintln!("SIG{name}");
         has_result(&bench, "box#1");
     }
 }
@@ -124,9 +119,9 @@ fn a_signal_ends_arc_and_not_the_job() {
 #[test]
 fn a_killed_client_is_no_loss() {
     let bench = Bench::new();
-    let child = start(job(&bench));
+    let mut child = start(job(&bench));
     begins(&bench);
-    signal(&child, libc::SIGKILL);
+    child.kill().unwrap();
     end(child);
     bench.arc(&["status", "box"]).ok().says("#1 running");
     has_result(&bench, "box#1");
@@ -194,6 +189,7 @@ fn a_killed_runner_starts_nothing_twice() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_service_whose_start_nobody_has_confirmed_is_no_success() {
     let bench = Bench::new();
@@ -208,7 +204,7 @@ fn a_service_whose_start_nobody_has_confirmed_is_no_success() {
         command.spawn().unwrap()
     };
     let children = [start(&[]), start(&["--json"])];
-    let has_read = || fs::read(bench.far.join("read")).is_ok_and(|marks| marks.len() >= 2);
+    let has_read = || std::fs::read(bench.far.join("read")).is_ok_and(|marks| marks.len() >= 2);
     until("both are about to start", has_read);
     bench.gate.close();
     let [text, json] = children.map(end);

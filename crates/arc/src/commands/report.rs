@@ -341,8 +341,8 @@ impl Report<'_> {
         for words in &waits {
             text += &format!("      Wait:  `{}`\n", words.join(" "));
         }
-        if let Some(again) = self.retry(all) {
-            let again = command_line(&again);
+        let again = self.retry(all).map(|again| command_line(&again));
+        if let Some(again) = again.filter(|again| !again.is_empty()) {
             let again = match chars(&again) > MAX_COMMAND {
                 true => ard::budget::elide_middle(&again, MAX_COMMAND).into_owned(),
                 false => again,

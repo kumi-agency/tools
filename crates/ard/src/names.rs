@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 
 use crate::elsewhere::called_in;
+use crate::files::real;
 use crate::history::version::colon_after_revision;
 use crate::model::{Error, ErrorCode};
 use crate::private::{check_owner, create_folder};
@@ -400,16 +401,11 @@ impl Session {
 }
 
 fn whole_path(dir: &Path) -> io::Result<PathBuf> {
-    let whole = dir.canonicalize()?;
+    let whole = real(dir)?;
     if !whole.is_dir() {
         return Err(io::Error::other("it is not a directory"));
     }
-    Ok(
-        match whole.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
-            Some(plain) if cfg!(windows) && !plain.starts_with("UNC") => plain.into(),
-            _ => whole,
-        },
-    )
+    Ok(whole)
 }
 
 #[cfg(unix)]

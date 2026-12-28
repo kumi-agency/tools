@@ -20,6 +20,8 @@ ash stop --all                 # everything in the background of this session
 - To start a job anew, use `ash restart`, which waits until its port is free.
 - The logs stay. `ash end` stops everything and forgets the names too.
 - It ends nothing that only has the same process number by chance.
+- On Windows, a process is asked with Ctrl+Break. One without a console window or a handler for it
+  ends at once.
 
 ## Daemons and what has to outlive the session
 
@@ -33,6 +35,8 @@ ash stop --all                 # everything in the background of this session
   as `/bin/sleep`. On Linux, `env -u ASH_RUN setsid COMMAND` works for all of them.
 - A process that has lost all of its variables ends with the others. Once it has left the command, as a
   daemon does, it is out of reach, and so are the programs of macOS itself.
+
+- On Windows, everything that a command has started belongs to it, daemons too, and nothing can leave it.
 
 ## Arguments and options
 

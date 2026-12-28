@@ -1,9 +1,11 @@
 mod common;
 
-use std::fs;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::{env, fs};
 
-use common::{Output, Workspace, finish};
+use common::{Output, Workspace, finish, link};
 use serde_json::{Value, json};
 
 fn package() -> Workspace {
@@ -18,6 +20,30 @@ fn package() -> Workspace {
     workspace.put("src/lib.rs", code);
     workspace.put("other.txt", "n > max\n");
     workspace
+}
+
+fn system_with(folder: &Path) -> OsString {
+    let system: &[&str] = match cfg!(windows) {
+        true => &[],
+        false => &["/usr/bin", "/bin"],
+    };
+    let folders = system.iter().map(PathBuf::from);
+    env::join_paths([folder.to_owned()].into_iter().chain(folders)).unwrap()
+}
+
+fn put_program(workspace: &Workspace, name: &str, script: &str) {
+    if cfg!(windows) {
+        let text = format!("@echo off\r\n{script}\r\n");
+        workspace.put(&format!("{name}.cmd"), text);
+        return;
+    }
+    let program = workspace.put(name, format!("#!/bin/sh\n{script}\n"));
+    #[cfg(unix)]
+    {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        fs::set_permissions(&program, mode).unwrap();
+    }
+    let _ = program;
 }
 
 fn script(workspace: &Workspace, options: &[&str], code: &str) -> Output {
@@ -119,9 +145,8 @@ fn a_tool_that_is_missing_or_another_one_is_named() {
     let call =
         "try { await ash.TOOL(['diff', 'src/lib.rs']); } catch (e) { return [e.code, e.message]; }";
     let run = |tool: &str| {
-        let path = format!("{}:/usr/bin:/bin", workspace.path("a").display());
         let mut command = workspace.command(&["eval", "-"]);
-        command.env("PATH", path);
+        command.env("PATH", system_with(&workspace.path("a")));
         returned(&finish(command, &call.replace("TOOL", tool)))
     };
     for (tool, needs) in [("ard", "ard 0.1.0"), ("aed", "aed 0.1.0")] {
@@ -131,9 +156,11 @@ fn a_tool_that_is_missing_or_another_one_is_named() {
             format!("ash.{tool} needs {needs} or newer: command not found: {tool}\n{install}");
         assert_eq!(run(tool), json!(["tool", message]));
     }
-    let old = workspace.put("a/ard", "#!/bin/sh\necho 'what is --json?' >&2\nexit 2\n");
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
-    std::fs::set_permissions(old, mode).unwrap();
+    let old = match cfg!(windows) {
+        true => "echo what is --json?>&2\r\nexit /b 2",
+        false => "echo 'what is --json?' >&2\nexit 2",
+    };
+    put_program(&workspace, "a/ard", old);
     let message = "ash.ard needs ard 0.1.0 or newer, but the ard on PATH answers: what is --json?";
     assert_eq!(run("ard"), json!(["tool", message]));
 }
@@ -158,8 +185,10 @@ return [part.truncated, part.lines.length + part.remaining_lines, rest.start, al
 fn only_files_that_were_named_change() {
     let workspace = package();
     let before = (workspace.text("src/lib.rs"), workspace.text("other.txt"));
-    std::os::unix::fs::symlink(workspace.path("other.txt"), workspace.path("src/link.txt"))
-        .unwrap();
+    link(
+        &workspace.path("other.txt"),
+        &workspace.path("src/link.txt"),
+    );
     std::fs::create_dir(workspace.path("src/d")).unwrap();
 
     let replace = |file: &str| format!("ash.aed(['replace', 'n > max', 'x', '{file}'])");
@@ -269,6 +298,10 @@ fn suggested(error: &Value) -> String {
     let message = error["message"].as_str().unwrap();
     let (_, rest) = message.split_once("add --edit ").expect(message);
     let option = rest.split([',', '\n']).next().unwrap();
+    let option = match cfg!(windows) {
+        true => option.trim_matches('"'),
+        false => option,
+    };
     assert!(!option.contains('\''), "{option}");
     option.to_owned()
 }
@@ -336,7 +369,7 @@ fn a_file_with_a_name_is_refused_outside_of_edit() {
                 '@@ file n.txt\\n@@ append\\nx\\n@@ file @lib/n.txt\\n@@ append\\nx\\n' });";
     let error = call_in_a(&workspace, &["--edit", ".", "--edit", "@lib"], code);
     assert_eq!(error["code"], "undeclared_file", "{error}");
-    std::os::unix::fs::symlink(workspace.path("c"), workspace.path("b/link")).unwrap();
+    link(&workspace.path("c"), &workspace.path("b/link"));
     let code = CHANGE.replace("@lib/", "@lib/link/");
     let error = call_in_a(&workspace, &["--edit", "@lib"], &code);
     assert_eq!(error["code"], "edit", "{error}");
@@ -443,22 +476,31 @@ fn a_name_that_moves_opens_no_other_directory() {
 
 fn with_other_aed(workspace: &Workspace, command: &mut Command, script: &str) {
     fs::create_dir_all(workspace.path("bin")).unwrap();
-    let program = workspace.put("bin/aed", format!("#!/bin/sh\n{script}\n"));
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
-    fs::set_permissions(program, mode).unwrap();
+    put_program(workspace, "bin/aed", script);
     let path = command.get_envs().find(|(name, _)| *name == "PATH");
-    let path = path.unwrap().1.unwrap().to_str().unwrap().to_owned();
-    let path = format!("{}:{path}", workspace.path("bin").display());
-    command.env("PATH", path);
+    let path = path.unwrap().1.unwrap().to_owned();
+    let path = [workspace.path("bin")]
+        .into_iter()
+        .chain(env::split_paths(&path));
+    command.env("PATH", env::join_paths(path).unwrap());
 }
 
 #[test]
 fn a_change_elsewhere_is_never_passed_over() {
     let workspace = with_name();
     let mut command = in_a(&workspace, &["eval", "--edit", "@lib", "-"]);
-    let moves = "PATH=${PATH#*:}\n\
-                 case $* in *replace*) ash bind --force lib ../c >&2 ;; esac\n\
-                 exec aed \"$@\"";
+    let moves = match cfg!(windows) {
+        true => {
+            "set PATH=%PATH:*;=%\r\n\
+             echo %*| findstr replace >nul && ash bind --force lib ../c >&2\r\n\
+             aed.exe %*"
+        }
+        false => {
+            "PATH=${PATH#*:}\n\
+             case $* in *replace*) ash bind --force lib ../c >&2 ;; esac\n\
+             exec aed \"$@\""
+        }
+    };
     with_other_aed(&workspace, &mut command, moves);
     let error = call_with(command, &workspace, CHANGE);
     assert_eq!(error["code"], "edit", "{error}");
@@ -491,7 +533,7 @@ fn a_directory_that_looks_like_a_name_is_none() {
     workspace.put("a/@types/n.txt", "old\n");
     for file in ["@types/n.txt", "./@types/n.txt"] {
         let error = call_in_a(&workspace, &["--edit", "x"], &change(file));
-        assert_eq!(suggested(&error), file);
+        assert_eq!(suggested(&error).replace('\\', "/"), file);
     }
 
     workspace.put("b/n.txt", "old\n");
@@ -539,18 +581,21 @@ fn a_name_that_nobody_knows_is_an_error() {
         assert!(output.error.contains(problem), "{output:?}");
     }
 
-    let old = r#"case $* in *diff*) ;; *) exit 9 ;; esac
-echo '{"data":{"files":[{"path":"@lib/x","resolved_path":null,"outcome":"planned"}]},"truncated":false,"next":null,"error":null}'"#;
+    let answer = r#"{"data":{"files":[{"path":"@lib/x","resolved_path":null,"outcome":"planned"}]},"truncated":false,"next":null,"error":null}"#;
+    let old = match cfg!(windows) {
+        true => format!("echo %*| findstr diff >nul || exit /b 9\r\necho {answer}"),
+        false => format!("case $* in *diff*) ;; *) exit 9 ;; esac\necho '{answer}'"),
+    };
     for edit in ["@lib", "../b"] {
         let mut command = in_a(&workspace, &["eval", "--edit", edit, "-"]);
-        with_other_aed(&workspace, &mut command, old);
+        with_other_aed(&workspace, &mut command, &old);
         let output = finish(command, CHANGE);
         assert_ne!(output.exit, 0);
         let needs = "names such as @lib need aed 0.1.0 or newer";
         assert!(output.error.contains(needs), "{output:?}");
     }
     let mut command = in_a(&workspace, &["eval", "--edit", "@lib", "-"]);
-    command.env("PATH", "/usr/bin:/bin");
+    command.env("PATH", system_with(&workspace.path("tmp")));
     let output = finish(command, CHANGE);
     assert!(
         output.error.contains("command not found: aed"),

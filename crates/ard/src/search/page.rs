@@ -10,6 +10,7 @@ use super::{Query, after_saving, saved, scan};
 use crate::budget::{Budget, elide_middle};
 use crate::config::{Config, Overrides};
 use crate::encoding::TextEncoding;
+use crate::files::with_slashes;
 use crate::model::{Envelope, Error, ErrorCode};
 use crate::reader::{GAP, line_prefix, line_range, plural, truncation_note};
 use crate::resume::{Resume, command_line, json_args, shell_word};
@@ -514,13 +515,6 @@ impl fmt::Display for Line {
             truncated_chars: self.truncated_chars,
         };
         write!(f, "{rest}")
-    }
-}
-
-pub(super) fn with_slashes(path: &Path) -> PathBuf {
-    match path.to_str() {
-        Some(text) if cfg!(windows) && !text.starts_with(r"\\") => text.replace('\\', "/").into(),
-        _ => path.to_owned(),
     }
 }
 

@@ -21,6 +21,7 @@ fn the_result_is_that_of_the_command() {
         .says("#2")
         .says("exit=7");
     run(&bench, &["echo a && false"]).failed(1).says("\na\n");
+    #[cfg(unix)]
     run(&bench, &["--shell", "echo $((1+1)); kill -9 $$"])
         .failed(137)
         .says("\n2\n")
@@ -47,7 +48,7 @@ fn nothing_runs_if_something_is_wrong() {
         .says("no node is called 'bo'");
     run(&bench, &["echo $HOME"])
         .failed(125)
-        .says("--shell 'echo $HOME'")
+        .says(&format!("--shell {}", common::quoted("echo $HOME")))
         .says("nothing was run");
     run(&bench, &["-C", "gone", "--", "true"])
         .failed(125)
@@ -56,7 +57,7 @@ fn nothing_runs_if_something_is_wrong() {
     run(&bench, &["-C", &near, "--", "true"])
         .failed(125)
         .says("your shell has put the home directory of this machine there")
-        .says("-C '~/api'");
+        .says(&format!("-C {}", common::quoted("~/api")));
     run(&bench, &["--stdin", "--", "cat"]).failed(125);
     bench.arc(&["status"]).ok().never_says("#1");
 }
@@ -99,6 +100,13 @@ fn arguments_arrive_as_they_are() {
         "&&",
         "\t",
     ];
+    if cfg!(windows) {
+        let git = r"C:\Program Files\Git\bin\bash.exe";
+        for settings in ["", "Shell powershell", &format!("Shell {git}")] {
+            check_arguments(settings, &odd);
+        }
+        return;
+    }
     let shells = ["bash", "zsh", "fish"].map(|name| {
         let found = std::process::Command::new(name)
             .args(["-c", "true"])
@@ -107,19 +115,23 @@ fn arguments_arrive_as_they_are() {
     });
     for shell in shells.into_iter().flatten() {
         let shell = shell.display();
-        let bench = Bench::with(Setup {
-            daemon: &format!(
-                "ForceCommand exec {shell} -c \"$SSH_ORIGINAL_COMMAND\"\nSetEnv SHELL={shell} \
-                 HOME=@FAR@"
-            ),
-            ..Setup::default()
-        });
-        let script = "for a in \"$@\"; do printf '%s\\0' \"$a\"; done > ../far/args";
-        let args = [&["--", "sh", "-c", script, "sh"], &odd[..]].concat();
-        run(&bench, &args).ok();
-        let expected: String = odd.iter().map(|arg| format!("{arg}\0")).collect();
-        assert_eq!(bench.text("args"), expected, "{shell}");
+        let settings = format!(
+            "ForceCommand exec {shell} -c \"$SSH_ORIGINAL_COMMAND\"\nSetEnv SHELL={shell} \
+             HOME=@FAR@"
+        );
+        check_arguments(&settings, &odd);
     }
+}
+
+fn check_arguments(settings: &str, odd: &[&str]) {
+    let bench = Bench::with(Setup {
+        daemon: settings,
+        ..Setup::default()
+    });
+    let write = ["--", common::HELPER, "--write-args", "args"];
+    run(&bench, &[&write[..], odd].concat()).ok();
+    let expected: String = odd.iter().map(|arg| format!("{arg}\0")).collect();
+    assert_eq!(bench.text("args"), expected, "{settings}");
 }
 
 #[test]
@@ -132,13 +144,15 @@ fn variables_have_an_order() {
         ".bash_profile",
         "export A=login B=login C=login PATH=$PATH:~/tools\n",
     );
-    let tool = bench.put("tools/tool", "#!/bin/sh\necho $A $B $C ${NEAR-none}\n");
-    std::fs::set_permissions(tool, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let folder = bench.far.join(if cfg!(windows) { "bin" } else { "tools" });
+    let text = "#!/bin/sh\necho $A $B ${C-none} ${NEAR-none}\n";
+    common::program(&folder, "tool", text);
     let mut command = bench.command(&["run", "-n", "box", "A=given tool"]);
     command.env("NEAR", "1");
-    common::finish(command)
-        .ok()
-        .says("\ngiven node login none\n");
+    common::finish(command).ok().says(match cfg!(windows) {
+        true => "\ngiven node none none\n",
+        false => "\ngiven node login none\n",
+    });
 }
 
 #[test]
@@ -200,10 +214,10 @@ fn a_script_of_this_machine_runs_there() {
     put("fix.sh", "echo \"$# $1\"; pwd; echo 'one $HOME'; exit 3\n");
     let run = |args: &[&str]| bench.arc(&[&["run", "-n", "box", "--script"], args].concat());
     let done = run(&["fix.sh", "--", "a b", "--json"]).failed(3);
-    let far = bench.far.to_str().unwrap().to_owned();
+    let far = common::in_shell(&bench.far);
     done.says("2 a b").says(&far).says("one $HOME");
     put("odd.py", "#!/bin/sh\necho \"from $0\"\n");
-    run(&["odd.py"]).ok().says("from /").says("/odd.py");
+    run(&["odd.py"]).ok().says("from ").says("/odd.py");
     put("a.py", "import sys\nprint(sys.argv[1:])\n");
     run(&["a.py", "--", "x", ""]).ok().says("['x', '']");
     run(&["none.sh"]).failed(125).says("no such file here");

@@ -695,7 +695,7 @@ impl Jobs {
                 let _ = fs::remove_dir_all(script.path());
             }
         }
-        crate::deploy::delete_old(|version| self.uses(version));
+        crate::installed::delete_old(|version| self.uses(version));
     }
 }
 
@@ -708,7 +708,7 @@ pub fn checkpoint(name: &str) {
     };
     if fs::read_to_string(&file).is_ok_and(|wanted| wanted == name) {
         let _ = fs::remove_file(&file);
-        unsafe { libc::kill(libc::getpid(), libc::SIGKILL) };
+        ash::process::kill(ash::process::Identity::own());
     }
 }
 
@@ -722,6 +722,7 @@ fn lines(lines: Lines) -> ash::embed::Lines {
 fn exit_code(run: &Run) -> i32 {
     match run.exit_code {
         _ if run.is_running() => exit::RUNNING,
+        Some(code) if !(0..=255).contains(&code) => 1,
         Some(code) => code,
         None => exit::FAILURE,
     }

@@ -189,3 +189,18 @@ pub fn has_program(name: &str) -> bool {
     }
     is_there
 }
+
+pub fn link(target: impl AsRef<std::path::Path>, at: impl AsRef<std::path::Path>) {
+    let (target, at) = (target.as_ref(), at.as_ref());
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, at);
+    #[cfg(windows)]
+    let made = {
+        let target: std::path::PathBuf = target.components().collect();
+        match at.parent().unwrap().join(&target).is_dir() {
+            true => std::os::windows::fs::symlink_dir(target, at),
+            false => std::os::windows::fs::symlink_file(target, at),
+        }
+    };
+    made.unwrap();
+}

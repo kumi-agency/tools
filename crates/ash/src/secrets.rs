@@ -253,7 +253,7 @@ fn escaped(value: &str) -> String {
 fn parts(value: &str) -> Vec<String> {
     let is_secret = |part: &&str| {
         let is_common = COMMON.iter().any(|word| word.eq_ignore_ascii_case(part));
-        let is_path = part.starts_with('/') && Path::new(part).exists();
+        let is_path = Path::new(part).is_absolute() && Path::new(part).exists();
         part.chars().count() >= MIN_CHARS && !is_common && !is_path && !is_own_address(part)
     };
     let lines = value.lines().map(str::trim);

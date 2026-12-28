@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from plan import LINUX, MORE
+from plan import LINUX, MORE, WINDOWS
 
 MACS = {"aed": ["aarch64-apple-darwin", "x86_64-apple-darwin"]}
 
@@ -20,13 +20,15 @@ def version_of(tool):
 
 def main():
     tool, source, goal = sys.argv[1:]
-    targets = [place["target"] for place in LINUX + MORE.get(tool, [])]
+    targets = [place["target"] for place in LINUX + WINDOWS + MORE.get(tool, [])]
     targets += MACS.get(tool, ["aarch64-apple-darwin"])
     version = version_of(tool)
     expected = [
         f"{tool}-{version}-{target}.{'zip' if 'windows' in target else 'tar.gz'}"
         for target in sorted(targets)
     ]
+    if tool == "arc":
+        expected += [f"{tool}-{version}-{place['target']}.tar.gz" for place in WINDOWS]
     found = sorted(name for name in os.listdir(source) if name.startswith(f"{tool}-"))
     if found != sorted(expected):
         sys.exit(f"expected {sorted(expected)}\nfound    {found}")

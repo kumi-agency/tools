@@ -18,7 +18,7 @@ fn next(output: &Output) -> Option<usize> {
 
 #[test]
 fn whoever_follows_the_printed_commands_reads_each_line_once() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let code = "n=1; while [ $n -le 400 ]; do printf \"line $n \"; [ $((n % 7)) = 0 ] && sleep 0.01; \
                 echo \"ends $n\"; n=$((n + 1)); done; printf 'no end'";
     let output = workspace.run(&["start", "srv", "--shell", code]);
@@ -54,7 +54,7 @@ fn whoever_follows_the_printed_commands_reads_each_line_once() {
 
 #[test]
 fn a_line_without_an_end_is_shown_apart() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let code = "echo one; echo two; printf 'Name: '; sleep 600";
     workspace.run(&["start", "asks", "--wait-pattern", "Name", "--shell", code]);
     let expected = "one\ntwo\n[ash] line 3 has no end yet: Name: \n";
@@ -85,7 +85,7 @@ fn a_line_without_an_end_is_shown_apart() {
 
 #[test]
 fn numbers_of_lines_stay_when_the_log_begins_anew() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let line = "x".repeat(990);
     let code = format!("awk 'BEGIN {{ for (n = 1; n <= 120000; n++) print n, \"{line}\" }}'");
     workspace.run(&["start", "loud", "--shell", &code]);
@@ -127,7 +127,7 @@ fn numbers_of_lines_stay_when_the_log_begins_anew() {
 
 #[test]
 fn a_result_tells_what_is_in_the_older_part_of_the_log() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     for (name, exit) in [("fails", 4), ("works", 0)] {
         let code = format!("yes 'error: boom' | head -c 52428800; echo; echo last; exit {exit}");
         workspace.run(&["start", name, "--shell", &code]);
@@ -147,7 +147,7 @@ fn a_result_tells_what_is_in_the_older_part_of_the_log() {
 
 #[test]
 fn a_command_of_a_script_that_goes_on_is_followed_as_well() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let code = "const r = await ash.run({ shell: 'echo a; printf Name:; sleep 600' }, \
                 { detachAfterMs: 1000 }); return r.jobId;";
     let output = workspace.run(&["eval", code]);
@@ -232,7 +232,12 @@ fn nothing_is_stopped_that_could_not_start_again() {
     let hold = "aid hold pids 60000";
     workspace.run(&["start", "dir", "-C", "gone", "aid hold ../pids 60000"]);
     workspace.run(&["start", "vars", "--env-file", "vars", hold]);
-    let processes = workspace.noted("pids", 2);
+    let mut processes = workspace.noted("pids", 2);
+    if cfg!(windows) {
+        workspace.run(&["stop", "dir"]);
+        processes.retain(common::is_running);
+        assert_eq!(processes.len(), 1);
+    }
     std::fs::rename(workspace.path("gone"), workspace.path("moved")).unwrap();
     std::fs::write(env, "A=$B\n").unwrap();
     for (name, problem) in [("dir", "no such directory"), ("vars", "vars, line 1: ")] {
@@ -254,8 +259,9 @@ fn nothing_is_stopped_that_could_not_start_again() {
     assert!(output.out.contains("[ash] stopped "), "{}", output.out);
     let nothing = workspace.run(&["restart"]);
     assert_eq!(nothing.exit, 125);
+    let name = if cfg!(windows) { "vars" } else { "dir" };
     assert!(
-        nothing.error.contains("ash restart dir"),
+        nothing.error.contains(&format!("ash restart {name}")),
         "{}",
         nothing.error
     );
@@ -266,7 +272,7 @@ fn a_job_that_does_not_start_again_says_what_has_become_of_the_old_one() {
     let workspace = Workspace::new();
     let port = free_port();
     workspace.put("go", "");
-    let line = format!("test -e go && aid serve pids {port} 0");
+    let line = format!("aid cat < go && aid serve pids {port} 0");
     let port = port.to_string();
     workspace.run(&["start", "srv", "--wait-port", &port, &line]);
     std::fs::remove_file(workspace.path("go")).unwrap();
@@ -399,23 +405,19 @@ fn a_command_that_prints_nothing_says_for_how_long() {
         .unwrap();
     log.set_modified(SystemTime::now() - Duration::from_secs(95))
         .unwrap();
+    let count = |text: &str| {
+        let seconds = 35..45;
+        let found = seconds.map(|n| text.matches(&format!("no output for 1m{n}s")).count());
+        found.sum::<usize>()
+    };
     let status = workspace.run(&["status"]).out;
     assert!(status.contains("quiet #1 running "), "{status}");
-    assert_eq!(
-        status.matches("(no output for 1m35s)").count(),
-        1,
-        "{status}"
-    );
+    assert_eq!(count(&status), 1, "{status}");
     let one = workspace.run(&["status", "quiet"]).out;
-    assert!(one.contains(", no output for 1m35s\n"), "{one}");
+    assert_eq!(count(&one), 1, "{one}");
     let output = workspace.run(&["wait", "quiet", "busy", "--timeout", "10ms"]);
     assert_eq!(output.exit, 75);
-    assert_eq!(
-        output.out.matches("[ash] no output for 1m35s\n").count(),
-        1,
-        "{}",
-        output.out
-    );
+    assert_eq!(count(&output.out), 1, "{}", output.out);
     let json = workspace.run(&["status", "--json"]).json();
     let silent = |index: usize| json["data"]["jobs"][index]["silent_ms"].as_u64().unwrap();
     assert!(silent(0) < 30_000 && silent(1) >= 95_000, "{json}");

@@ -23,6 +23,7 @@ use crate::voice;
 const MAX_ID: usize = 100;
 const STATE: &str = "session.json";
 pub const LOCK: &str = "lock";
+pub(crate) const IDENTITY: &str = "id";
 const LOCK_TRIES: usize = 1000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -511,7 +512,14 @@ impl Session {
     }
 
     pub fn folder_id(&self) -> Option<FileId> {
-        process::folder_id(&self.folder)
+        id_of(&self.folder)
+    }
+
+    pub(crate) fn renew_id(&self) -> Result<(), Error> {
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let now = now.map_or(0, |now| now.as_nanos() as u64).to_string();
+        let written = replace(&self.folder.join(IDENTITY), now.as_bytes());
+        written.map_err(|error| self.failed(&error))
     }
 
     pub fn strays(&self, records: &[Record]) -> Vec<(u64, Left)> {
@@ -554,7 +562,7 @@ impl Session {
 
     pub fn state(&self) -> Result<State, Error> {
         let path = self.folder.join(STATE);
-        let bytes = match fs::read(&path) {
+        let bytes = match process::patiently(|| fs::read(&path)) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let mut state = State::new(&self.id);
@@ -624,7 +632,7 @@ impl Session {
             let folders = ["", "logs", "runs"].map(|name| self.folder.join(name));
             match folders.iter().try_for_each(|folder| create_folder(folder)) {
                 Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound && self.root.is_dir() => {
+                Err(error) if process::is_going(&error) && self.root.is_dir() => {
                     std::thread::sleep(Duration::from_millis(1));
                     continue;
                 }
@@ -635,11 +643,19 @@ impl Session {
             let path = self.folder.join(LOCK);
             let lock = match options.open(&path) {
                 Ok(lock) => lock,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(error) if process::is_going(&error) => {
+                    std::thread::sleep(Duration::from_millis(1));
+                    continue;
+                }
                 Err(error) => return Err(self.failed(&error)),
             };
             lock.lock().map_err(|error| self.failed(&error))?;
-            if process::is_same_file(&lock, &path) {
+            if process::is_same_file(&lock, &path)
+                && folders.iter().all(|folder| create_folder(folder).is_ok())
+            {
+                if cfg!(windows) && !self.folder.join(IDENTITY).exists() {
+                    self.renew_id()?;
+                }
                 return Ok(lock);
             }
         }
@@ -778,6 +794,21 @@ impl Session {
     }
 }
 
+pub(crate) fn id_of(folder: &Path) -> Option<FileId> {
+    for _ in 0..LOCK_TRIES {
+        let (device, number, created) = process::folder_id(folder)?;
+        if cfg!(unix) {
+            return Some((device, number, created));
+        }
+        let own = fs::read_to_string(folder.join(IDENTITY)).ok();
+        if let Some(own) = own.and_then(|own| own.parse().ok()) {
+            return Some((device, number, own));
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    None
+}
+
 pub(crate) fn first_run(folder: &Path) -> Option<u64> {
     #[derive(Deserialize)]
     struct Part {
@@ -864,7 +895,6 @@ fn hash(bytes: &[u8]) -> u64 {
     })
 }
 
-#[cfg(unix)]
 pub(crate) fn private_folder(path: &Path) -> Result<(), Error> {
     create_folder(path).map_err(|error| {
         let message = format!("cannot use {}: {error}", path.display());
@@ -896,18 +926,16 @@ fn create_folder(path: &Path) -> io::Result<()> {
 }
 
 #[cfg(windows)]
-pub(crate) fn private_folder(path: &Path) -> Result<(), Error> {
-    let created = fs::create_dir(path);
-    let metadata = path.symlink_metadata();
-    if metadata.is_ok_and(|metadata| metadata.is_dir()) {
-        return Ok(());
+fn create_folder(path: &Path) -> io::Result<()> {
+    if let Err(error) = fs::create_dir(path)
+        && error.kind() != io::ErrorKind::AlreadyExists
+    {
+        return Err(error);
     }
-    let reason = match created {
-        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => error.to_string(),
-        _ => "it is not a directory".to_owned(),
-    };
-    let message = format!("cannot use {}: {reason}", path.display());
-    Err(Error::new(ErrorCode::Session, message))
+    match path.symlink_metadata()?.is_dir() {
+        true => Ok(()),
+        false => Err(io::Error::other("it is not a directory")),
+    }
 }
 
 pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -917,7 +945,7 @@ pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = process::private_file(&temporary)?;
     file.write_all(bytes)?;
     drop(file);
-    fs::rename(&temporary, path)
+    process::patiently(|| fs::rename(&temporary, path))
 }
 
 pub fn now_ms() -> u64 {

@@ -74,7 +74,7 @@ so in any case. The first line tells what was searched: `3 matches in stdin`, or
   was searched although there is a pipe; `stdin` in JSON. If you meant the pipe, add `-`.
 - What was not shown is gone, without a `next:`. The last line tells how to save the output.
 - Only `-q` stops at the first match, as for `tail -f app.log | ard search -q ready`. If told to
-  stop, `ard` prints what it has found, except on Windows.
+  stop, `ard` prints what it has found.
 - The exit code is that of `ard`, whether COMMAND failed or not. To find the errors in a long
   output, use `COMMAND 2>&1 | ard`.
 

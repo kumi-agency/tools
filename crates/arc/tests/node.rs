@@ -94,11 +94,13 @@ fn a_doctor_looks_at_everything() {
     assert_eq!(json["data"]["checks"][5]["ok"], true);
 }
 
+#[cfg(unix)]
 fn variables(bench: &Bench) -> serde_json::Value {
     let path = bench.far.join(".local/state/arc/environment.json");
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
+#[cfg(unix)]
 #[test]
 fn variables_come_from_the_login_shell() {
     let bench = Bench::new();
@@ -120,6 +122,7 @@ fn variables_come_from_the_login_shell() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_login_shell_that_hangs_only_costs_time() {
     let bench = Bench::new();

@@ -20,17 +20,19 @@ impl Machine {
             fs::create_dir_all(root.join(folder)).unwrap();
         }
         Self {
-            root: root.canonicalize().unwrap(),
+            root: ash::targets::whole_path(&root).unwrap(),
         }
     }
 
     fn path(&self, name: &str) -> PathBuf {
-        self.root.join(name)
+        let parts = name.split('/');
+        parts.fold(self.root.clone(), |path, part| path.join(part))
     }
 
     fn command(&self, args: &[&str]) -> Command {
         let folder = Path::new(AID).parent().unwrap();
         let program = folder.join("examples").join("remote");
+        let program = program.with_extension(env::consts::EXE_EXTENSION);
         assert!(program.exists(), "cargo build --example remote");
         let path = env::var_os("PATH").unwrap_or_default();
         let path = [folder.to_owned()]
@@ -96,12 +98,12 @@ impl Drop for Machine {
 
 #[test]
 fn a_command_outlives_the_connection() {
-    use std::os::unix::process::CommandExt;
-
     let machine = Machine::new();
     let line = "aid sleep 700 && aid out done > ../late && aid out finished";
     let mut start = machine.command(&["start", ".", "60", line]);
-    start.process_group(0).stdout(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut start, 0);
+    start.stdout(Stdio::piped());
     let mut start = start.spawn().unwrap();
     let mut row = String::new();
     let mut out = start.stdout.take().unwrap();
@@ -109,8 +111,10 @@ fn a_command_outlives_the_connection() {
     out.read_to_string(&mut row).unwrap();
     assert!(row.starts_with("1 running "), "{row}");
     assert!(begun.elapsed() < Duration::from_millis(600));
-    let group = -(start.id() as i32);
-    unsafe { libc::kill(group, libc::SIGHUP) };
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(-(start.id() as i32), libc::SIGHUP)
+    };
     start.wait().unwrap();
     assert!(!machine.path("late").exists());
 
@@ -193,7 +197,8 @@ fn what_ard_has_chosen_is_shown_as_it_is() {
     let text: String = (0..100).map(line).collect();
     assert!((3000..7000).contains(&text.len()));
     fs::write(machine.path("work/doc"), &text).unwrap();
-    fs::copy(AID, machine.path("work/ard")).unwrap();
+    let ard = machine.path("work/ard");
+    fs::copy(AID, ard.with_extension(env::consts::EXE_EXTENSION)).unwrap();
     machine.call(&["start", ".", "60", "./ard print doc 1"]);
     let shown = machine.call(&["wait", "1", "20"]);
     assert!(shown.ends_with(&text), "{shown}");
@@ -212,7 +217,12 @@ fn what_ard_has_chosen_is_shown_as_it_is() {
 fn texts_are_in_the_name_of_the_program() {
     let machine = Machine::new();
     let mut texts = Vec::new();
-    machine.call(&["start", ".", "60", "seq 1 5000 && aid nothing-like-that"]);
+    machine.call(&[
+        "start",
+        ".",
+        "60",
+        "aid seq 1 5000 && aid nothing-like-that",
+    ]);
     texts.push(machine.call(&["wait", "1", "20"]));
     let mut next = "1:1-".to_owned();
     let mut seen = Vec::new();
@@ -237,7 +247,7 @@ fn texts_are_in_the_name_of_the_program() {
     let expected: String = expected.iter().map(|line| format!("{line}\n")).collect();
     assert!(raw.starts_with(&expected));
 
-    let odd = "aid out 'error: one' && seq 1 3000 && aid out 'error: two' && aid no";
+    let odd = "aid out 'error: one' && aid seq 1 3000 && aid out 'error: two' && aid no";
     machine.call(&["start", ".", "60", odd]);
     let text = machine.call(&["wait", "2", "20"]);
     assert!(text.contains("[arc: lines "), "{text}");
@@ -274,10 +284,14 @@ fn values_from_files_are_not_shown() {
     )
     .unwrap();
     let file = file.to_str().unwrap();
-    let line = "printenv TOKEN && printenv ARC_NODE && aid out very-secret-2 && aid out bWU6dmVyeS1zZWNyZXQtMg==";
+    let line = "aid env TOKEN && aid env ARC_NODE && aid out very-secret-2 && aid out bWU6dmVyeS1zZWNyZXQtMg==";
     machine.call(&["start", ".", "60", line, "--env-file", file]);
     let mut texts = vec![machine.call(&["wait", "1", "20"])];
-    assert!(texts[0].contains("\n***\nlinux\n***\n"), "{}", texts[0]);
+    assert!(
+        texts[0].contains("\nTOKEN=***\nARC_NODE=linux\n***\n"),
+        "{}",
+        texts[0]
+    );
     assert!(texts[0].contains("[arc] *** stands for a value"));
     texts.extend([
         machine.call(&["log", "1:1-2"]),
@@ -292,8 +306,8 @@ fn values_from_files_are_not_shown() {
         assert!(!text.contains("--env-file"), "{text}");
     }
     let record = fs::read_to_string(machine.record(1)).unwrap();
-    assert!(record.contains(file) && !record.contains("very-secret-1"));
-    assert_eq!(texts[2], "***\nlinux\n***\nbWU6***\n");
+    assert!(record.contains(&json(Path::new(file))) && !record.contains("very-secret-1"));
+    assert_eq!(texts[2], "TOKEN=***\nARC_NODE=linux\n***\nbWU6***\n");
 
     for (name, content) in [("gone.env", None), ("odd.env", Some("A=$B\n"))] {
         let path = machine.path(name);
@@ -316,7 +330,7 @@ fn values_from_files_are_not_shown() {
 fn a_tag_stays_with_its_run_and_is_shown_nowhere() {
     let machine = Machine::new();
     let tag = "tag-of-7 \"x\" \u{6f22}\n";
-    machine.call(&["start", ".", "60", "printenv", "--tag", tag]);
+    machine.call(&["start", ".", "60", "aid env PATH", "--tag", tag]);
     let text = machine.call(&["wait", "1", "20"]);
     let raw = machine.call(&["log", "1", "--raw"]);
     for text in [&text, &raw] {
@@ -370,7 +384,7 @@ fn a_service_is_ready_as_it_was_told() {
 #[test]
 fn a_result_has_its_parts_apart() {
     let machine = Machine::new();
-    let line = "aid out 'error: one' && seq 1 9000 && aid no";
+    let line = "aid out 'error: one' && aid seq 1 9000 && aid no";
     machine.call(&["start", ".", "60", line]);
     machine.call(&["wait", "1", "20"]);
     let whole = machine.json(&["json", "1"]);
@@ -441,6 +455,22 @@ fn only_its_own_part_of_the_folder_changes() {
     }
 }
 
+fn json(path: &Path) -> String {
+    let text = serde_json::to_string(path).unwrap();
+    text.trim_matches('"').to_owned()
+}
+
+fn age(path: &Path, time: std::time::SystemTime) {
+    let mut options = fs::OpenOptions::new();
+    #[cfg(unix)]
+    options.read(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(options.write(true), 0x0200_0000);
+    if let Ok(file) = options.open(path) {
+        file.set_modified(time).unwrap();
+    }
+}
+
 fn sweep(machine: &Machine) {
     let mut sweeper = machine.command(&[]);
     let program = sweeper.get_program().to_owned();
@@ -478,9 +508,7 @@ fn nothing_ends_because_nobody_has_asked_for_long() {
     ] {
         let entries = fs::read_dir(&folder).into_iter().flatten().flatten();
         for path in entries.map(|entry| entry.path()).chain([folder]) {
-            if let Ok(file) = fs::File::open(path) {
-                file.set_modified(long_ago).unwrap();
-            }
+            age(&path, long_ago);
         }
     }
     sweep(&machine);
@@ -555,8 +583,8 @@ fn what_an_older_version_has_left_can_be_used() {
     let main = machine.jobs().join("main");
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/formats/library");
     copy(&sample, &main, &|text| {
-        let text = text.replace("@FOLDER@", main.to_str().unwrap());
-        text.replace("@WORK@", machine.root.to_str().unwrap())
+        let text = text.replace("@FOLDER@", &json(&main));
+        text.replace("@WORK@", &json(&machine.root))
     });
 
     let rows = machine.call(&["list"]);
@@ -613,9 +641,7 @@ fn what_a_newer_version_has_written_is_left_to_it() {
             "logs/1.log",
             "runs",
         ] {
-            if let Ok(file) = fs::File::open(main.join(file)) {
-                file.set_modified(long_ago).unwrap();
-            }
+            age(&main.join(file), long_ago);
         }
     };
     let change = |file: &Path, name: &str, value: serde_json::Value| {

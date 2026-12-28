@@ -1,13 +1,12 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use common::{Bench, Output, finish, put, until};
+use common::{Bench, Output, executable, finish, is_executable, put, symlink, until};
 
 fn git(dir: &Path, args: &[&str]) {
     let mut git = Command::new("git");
@@ -21,6 +20,10 @@ fn git(dir: &Path, args: &[&str]) {
         "user.email=x@example.com",
         "-c",
         "commit.gpgsign=false",
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.symlinks=true",
     ]);
     finish({
         git.args(args);
@@ -37,7 +40,7 @@ fn repository(bench: &Bench) -> PathBuf {
     put(&api, "src/main.rs", "fn main() {}\n");
     put(&api, "tests/a.rs", "// a\n");
     put(&api, "run.sh", "#!/bin/sh\n");
-    fs::set_permissions(api.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+    executable(&api.join("run.sh"));
     symlink("src/main.rs", api.join("link")).unwrap();
     git(&api, &["add", "."]);
     put(&api, "new.txt", "not added yet\n");
@@ -55,11 +58,11 @@ fn files(root: &Path) -> Vec<(String, String)> {
     let text = |path: &PathBuf| {
         let whole = root.join(path);
         match fs::read_link(&whole) {
-            Ok(target) => format!("-> {}", target.display()),
+            Ok(target) => format!("-> {}", common::slashes(target.to_str().unwrap())),
             Err(_) => String::from_utf8_lossy(&fs::read(whole).unwrap()).into_owned(),
         }
     };
-    let named = |path: PathBuf| (path.to_string_lossy().into_owned(), text(&path));
+    let named = |path: PathBuf| (common::slashes(&path.to_string_lossy()), text(&path));
     paths.into_iter().map(named).collect()
 }
 
@@ -91,25 +94,24 @@ fn what_git_would_keep_is_pushed() {
         fs::read_link(far.join("link")).unwrap(),
         Path::new("src/main.rs")
     );
-    assert_eq!(far.join("run.sh").metadata().unwrap().mode() & 0o111, 0o111);
-    assert_eq!(far.join("new.txt").metadata().unwrap().mode() & 0o111, 0);
+    assert!(is_executable(&far.join("run.sh")));
+    assert!(cfg!(windows) || !is_executable(&far.join("new.txt")));
 
-    let before = far.join("src/main.rs").metadata().unwrap();
+    let stamp = || {
+        let path = far.join("src/main.rs");
+        arc::tree::Stamp::of(&path, &path.metadata().unwrap())
+    };
+    let before = stamp();
     push(&bench, &[])
         .ok()
         .says("sent 0 files (0 B), 6 unchanged, 0 B on the way");
-    let after = far.join("src/main.rs").metadata().unwrap();
-    assert_eq!(
-        (before.ino(), before.mtime_nsec()),
-        (after.ino(), after.mtime_nsec())
-    );
+    assert_eq!(stamp(), before);
 
-    fs::set_permissions(api.join("new.txt"), fs::Permissions::from_mode(0o755)).unwrap();
-    push(&bench, &[]).ok().says("changed the mode of 1");
-    assert_eq!(
-        far.join("new.txt").metadata().unwrap().mode() & 0o111,
-        0o111
-    );
+    if cfg!(unix) {
+        executable(&api.join("new.txt"));
+        push(&bench, &[]).ok().says("changed the mode of 1");
+        assert!(is_executable(&far.join("new.txt")));
+    }
 }
 
 #[test]
@@ -348,11 +350,15 @@ fn a_connection_that_breaks_leaves_no_half_files() {
         fs::read(far.join("src/main.rs")).unwrap(),
         b"fn main() {}\n"
     );
-    until("the folder of the push is gone", || {
+    let is_clean = || {
         let mut entries = fs::read_dir(&far).unwrap().flatten();
         !entries.any(|entry| entry.file_name().to_string_lossy().starts_with(".arc"))
-    });
+    };
+    if cfg!(unix) {
+        until("the folder of the push is gone", is_clean);
+    }
     push(&bench, &[]).ok().says("sent 2 files");
+    assert!(is_clean());
     assert_eq!(fs::read(far.join("big")).unwrap(), big);
 }
 
@@ -432,6 +438,23 @@ fn a_build_sees_what_was_pushed() {
     );
     put(&api, "src/main.rs", "fn main() { println!(\"one\"); }\n");
     push(&bench, &[]).ok();
+    if cfg!(unix) {
+        find_cargo(&bench);
+    }
+    let build = ["run", "-n", "box", "-C", "api", "--", "cargo", "run", "-q"];
+    bench.arc(&build).ok().says("one");
+    put(&api, "src/main.rs", "fn main() { println!(\"two\"); }\n");
+    let old = SystemTime::now() - Duration::from_secs(3600);
+    let main = fs::File::options()
+        .write(true)
+        .open(api.join("src/main.rs"));
+    main.unwrap().set_modified(old).unwrap();
+    push(&bench, &[]).ok().says("sent 1 file ");
+    bench.arc(&build).ok().says("two");
+    thread::yield_now();
+}
+
+fn find_cargo(bench: &Bench) {
     let cargo = common::find("cargo");
     let home = std::env::var("CARGO_HOME").or_else(|_| {
         let home = std::env::var("HOME");
@@ -449,17 +472,6 @@ fn a_build_sees_what_was_pushed() {
     );
     bench.put(".bash_profile", &profile);
     bench.put(".zprofile", &profile);
-    let build = ["run", "-n", "box", "-C", "api", "--", "cargo", "run", "-q"];
-    bench.arc(&build).ok().says("\none\n");
-    put(&api, "src/main.rs", "fn main() { println!(\"two\"); }\n");
-    let old = SystemTime::now() - Duration::from_secs(3600);
-    fs::File::open(api.join("src/main.rs"))
-        .unwrap()
-        .set_modified(old)
-        .unwrap();
-    push(&bench, &[]).ok().says("sent 1 file ");
-    bench.arc(&build).ok().says("\ntwo\n");
-    thread::yield_now();
 }
 
 #[test]

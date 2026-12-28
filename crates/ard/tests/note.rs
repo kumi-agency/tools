@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use common::repo::{Repo, jj_state, state};
-use common::{ard, directory, json_error, text};
+use common::{ard, directory, json_error, real, text};
 use serde_json::{Value, json};
 
 struct Project {
@@ -283,7 +283,11 @@ fn one_of_several_symbols_with_a_name_is_told_apart() {
     let output = project.call(&["add", "A.java", "go", "it's second"]);
     assert_eq!(output.status.code(), Some(3));
     let errors = text(&output.stderr);
-    let command = "select one: ard note add A.java go --line 2 'it'\\''s second'";
+    let quoted = match cfg!(windows) {
+        true => "\"it's second\"",
+        false => "'it'\\''s second'",
+    };
+    let command = &format!("select one: ard note add A.java go --line 2 {quoted}");
     assert!(errors.contains(command), "{errors}");
     project.run(&["add", "A.java", "go", "second", "--line", "6"]);
     write(&["zero();", "one();", "two();"]);
@@ -828,12 +832,9 @@ fn notes_can_be_checked_in_another_worktree() {
         (&note["state"], &note["path"]),
         (&json!("changed"), &json!("src/a.rs"))
     );
-    assert_eq!(
-        Path::new(note["root"].as_str().unwrap()),
-        other.canonicalize().unwrap()
-    );
+    assert_eq!(Path::new(note["root"].as_str().unwrap()), real(&other));
     let recorded = Path::new(note["recorded"]["root"].as_str().unwrap());
-    assert_eq!(recorded, project.repo.root.canonicalize().unwrap());
+    assert_eq!(recorded, real(&project.repo.root));
     let shown = project.run(&["show", "n1", "--root", other.to_str().unwrap()]);
     assert!(shown.contains("+\t    while tries < 5 {\n"), "{shown}");
 
@@ -843,6 +844,7 @@ fn notes_can_be_checked_in_another_worktree() {
         .split_once("1 note from another worktree, checked here: ard note ")
         .unwrap();
     let args: Vec<&str> = command.split_whitespace().collect();
+    let args: Vec<&str> = args.iter().map(|arg| arg.trim_matches('"')).collect();
     let list = in_other(&args);
     assert!(
         list.contains("n1 src/a.rs:3-10 function open_file | changed"),
@@ -920,6 +922,10 @@ fn paths_choose_notes_and_names_stand_for_directories() {
 
     let elsewhere = directory("note_paths_elsewhere");
     let root = project.repo.root.to_str().unwrap();
+    let quoted = match cfg!(windows) {
+        true => format!("\"{root}\""),
+        false => root.to_owned(),
+    };
     let call = |args: &[&str]| {
         let mut command = ard(args);
         command
@@ -934,7 +940,9 @@ fn paths_choose_notes_and_names_stand_for_directories() {
     call(&["bind", "main", root]);
     let noted = call(&["note", "add", "@main/src/a.rs", "open_file", "y"]);
     assert!(
-        noted.contains("src/a.rs:3-10 function open_file"),
+        noted
+            .replace('\\', "/")
+            .contains("src/a.rs:3-10 function open_file"),
         "{noted}"
     );
     let list = call(&["-C", root, "note", "list", "src/a.rs", "--max-chars", "1"]);
@@ -943,7 +951,9 @@ fn paths_choose_notes_and_names_stand_for_directories() {
         "{list}"
     );
     assert!(
-        list.contains(&format!("next: ard -C {root} note list src/a.rs --skip 1")),
+        list.contains(&format!(
+            "next: ard -C {quoted} note list src/a.rs --skip 1"
+        )),
         "{list}"
     );
     assert_eq!(call(&["note", "list", "@main/src/a.rs"]).lines().count(), 3);

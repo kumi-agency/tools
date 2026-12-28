@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use common::repo::{Repo, jj_state, state};
-use common::{ard, directory, json_error, text};
+use common::{ard, directory, json_error, real, text};
 use serde_json::Value;
 
 fn source(name: &str, number: usize) -> String {
@@ -94,7 +94,10 @@ impl<'a> Caller<'a> {
         let line = output.lines().find_map(|line| line.strip_prefix(label));
         let command = line.unwrap_or_else(|| panic!("no {label} in {output}"));
         let args: Vec<&str> = command.split(' ').collect();
-        let args: Vec<&str> = args.iter().map(|arg| arg.trim_matches('\'')).collect();
+        let args: Vec<&str> = args
+            .iter()
+            .map(|arg| arg.trim_matches(['\'', '"']))
+            .collect();
         assert_eq!(args[0], "ard", "{command}");
         self.ard(&args[1..])
     }
@@ -229,7 +232,12 @@ fn a_repository_inside_of_another_is_told_apart() {
     for (path, number) in [("sub", 4), ("trees/side", 5), ("nested", 3)] {
         for path in [format!("{path}/src/a.rs"), whole(&main, path) + "/src/a.rs"] {
             let output = caller.ard(&["diff", &path]);
-            assert!(output.starts_with(&format!("{path} | +1 -1")), "{output}");
+            let shown: PathBuf = Path::new(&path).components().collect();
+            let shown = match Path::new(&path).is_absolute() {
+                true => shown.to_str().unwrap(),
+                false => &path,
+            };
+            assert!(output.starts_with(&format!("{shown} | +1 -1")), "{output}");
             assert!(output.contains(&format!("+\t    {number}\n")), "{output}");
             let output = caller.ard(&["blame", &path]);
             assert!(output.contains("2\tnot committed yet\n"), "{output}");
@@ -256,14 +264,13 @@ fn a_repository_inside_of_another_is_told_apart() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_to_a_repository_is_another_name_for_it() {
     let (here, web) = (git("link", "here"), git("link", "web"));
     let link = here.root.with_file_name("link");
-    let _ = fs::remove_file(&link);
-    std::os::unix::fs::symlink(&web.root, &link).unwrap();
-    std::os::unix::fs::symlink(web.root.join("src/a.rs"), here.root.join("b.rs")).unwrap();
+    let _ = fs::remove_file(&link).or_else(|_| fs::remove_dir(&link));
+    common::link(&web.root, &link);
+    common::link(web.root.join("src/a.rs"), here.root.join("b.rs"));
     let caller = Caller::at(&here, &here.root);
     let file = link.join("src/a.rs");
     let output = caller.ard(&["log", file.to_str().unwrap()]);
@@ -447,8 +454,8 @@ fn a_name_stands_for_its_directory() {
     let caller = Caller::at(&here, &here.root)
         .in_session(&folder, "one")
         .with("PATH", path_without_ash());
-    let real = web.root.canonicalize().unwrap();
-    let dir = real.to_str().unwrap();
+    let web_dir = real(&web.root);
+    let dir = web_dir.to_str().unwrap();
     assert!(caller.ard(&["bind"]).starts_with("no names yet; "));
     assert_eq!(
         caller.ard(&["bind", "web", "../web"]),
@@ -735,15 +742,18 @@ fn names_are_shared_with_ash() {
     let both = Caller::at(&here, &here.root)
         .in_session(&folder, "one")
         .with("PATH", format!("{}:{}", bin.display(), path_without_ash()));
-    let real = web.root.canonicalize().unwrap();
-    let dir = real.to_str().unwrap();
+    let web_dir = real(&web.root);
+    let dir = web_dir.to_str().unwrap();
     let calls = || {
         let calls = fs::read_to_string(here.root.join("calls")).unwrap_or_default();
         fs::write(here.root.join("calls"), "").unwrap();
         calls
     };
 
-    here.write("slots", format!("{{\"name\":\"web\",\"dir\":\"{dir}\"}}"));
+    here.write(
+        "slots",
+        serde_json::json!({"name": "web", "dir": dir}).to_string(),
+    );
     assert_eq!(both.ard(&["bind"]), format!("@web {dir} | also in ash\n"));
     assert!(both.ard(&["@web", "log"]).contains(" Second of web\n"));
     calls();
@@ -751,7 +761,7 @@ fn names_are_shared_with_ash() {
     assert_eq!(calls(), "--version\nstatus --json\n");
     both.ard(&["-C", "../web", "@web", "log"]);
     let places = fs::read_to_string(here.root.join("places")).unwrap();
-    let root = here.root.canonicalize().unwrap();
+    let root = real(&here.root);
     assert!(
         places.lines().all(|place| Path::new(place) == root),
         "{places}"
@@ -762,7 +772,7 @@ fn names_are_shared_with_ash() {
             .contains("already the name of")
     );
     both.ard(&["bind", "--force", "web", "src"]);
-    let src = here.root.join("src").canonicalize().unwrap();
+    let src = real(here.root.join("src"));
     let expected = format!(
         "--version\nstatus --json\nbind --force web {}\n",
         src.display()
@@ -774,7 +784,10 @@ fn names_are_shared_with_ash() {
 
     alone.ard(&["bind", "web", "src"]);
     assert!(both.ard(&["@web", "read", "a.rs"]).contains("of_here"));
-    here.write("slots", format!("{{\"name\":\"web\",\"dir\":\"{dir}\"}}"));
+    here.write(
+        "slots",
+        serde_json::json!({"name": "web", "dir": dir}).to_string(),
+    );
     let error = both.error(&["@web", "diff"]);
     assert!(error.contains("in ard and of") && error.contains("ard bind --force web DIR"));
     both.ard(&["bind", "--force", "web", "../web"]);

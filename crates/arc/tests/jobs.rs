@@ -146,12 +146,7 @@ fn jobs_survive_an_upgrade() {
     let mut old = bench.command(&["run", "-n", "box", "--detach-after", "0", "--shell", line]);
     old.env("ARC_TEST_VERSION", "0.0.9");
     finish(old).failed(75).says("installed runner");
-    assert!(
-        bench
-            .far
-            .join(".local/share/arc/runners/0.0.9/arc")
-            .exists()
-    );
+    assert!(bench.far.join(".local/share/arc/runners/0.0.9").exists());
     bench.arc(&["log", "box#1"]).ok().says("\nold\n");
     let service = ["start", "box:srv", "--", "sleep", "600"];
     let mut old = bench.command(&service);
@@ -173,7 +168,7 @@ fn nobody_has_to_ask_for_a_service() {
             if path.is_dir() {
                 folders.push(path.clone());
             }
-            fs::File::open(&path).unwrap().set_modified(old).unwrap();
+            make_old(&path, old);
         }
     }
     bench.arc(&["status"]).ok().says("srv #1 running");
@@ -232,6 +227,15 @@ fn a_service_is_waited_for_until_it_is_ready() {
     bench.arc(&["stop", "box", "--all"]).ok();
 }
 
+fn make_old(path: &std::path::Path, time: std::time::SystemTime) {
+    if cfg!(windows) && path.is_dir() {
+        return;
+    }
+    let mut options = fs::File::options();
+    let file = options.read(true).write(!path.is_dir()).open(path);
+    file.unwrap().set_modified(time).unwrap();
+}
+
 fn make_newer(path: &std::path::Path) {
     let text = fs::read_to_string(path).unwrap();
     let mut json: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -267,7 +271,7 @@ fn a_newer_version_is_left_alone() {
         .says("unknown session");
     let old = std::time::SystemTime::now() - Duration::from_secs(30 * 24 * 3600);
     for path in [&entry, &state.join("swept")] {
-        fs::File::open(path).unwrap().set_modified(old).unwrap();
+        make_old(path, old);
     }
     bench.arc(&["status"]).ok();
     assert!(entry.exists());

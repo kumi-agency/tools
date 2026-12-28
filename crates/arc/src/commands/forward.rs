@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use arc::caller::caller;
+use arc::client::How;
 use arc::forward::{self, Forward, Route, Wanted};
 use arc::model::{Error, ErrorCode};
 use arc::transport::Answers;
@@ -60,6 +61,7 @@ fn open(context: &Context, args: ForwardArgs) -> Result<Response, Error> {
         destination: ssh.destination.clone(),
         port: route.local,
         target: route.target,
+        is_windows: ssh.is_windows,
         address: args.listen,
         caller: caller(context.session.as_deref(), &context.current)?,
     };
@@ -83,7 +85,13 @@ fn open(context: &Context, args: ForwardArgs) -> Result<Response, Error> {
             ),
         ));
     }
-    let answers = ssh.probe(&wanted.target, PATIENCE).map_err(at(&name))?;
+    let mut answers = ssh.probe(&wanted.target, PATIENCE).map_err(at(&name))?;
+    if ssh.is_windows && answers == Answers::Yes {
+        let mut runner = context.connect(&name, &node, How::default())?;
+        if let Err(problem) = forward::reach(&mut runner, &wanted.target).map_err(at(&name))? {
+            answers = Answers::No(problem);
+        }
+    }
     let forward = match known {
         Some(known) => known,
         None => forward::open(&wanted).map_err(|error| match error.code {

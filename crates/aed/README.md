@@ -5,7 +5,7 @@ Edits files by exact text, all or nothing, for AI agents.
 ## Install
 
 ```sh
-version=0.1.0
+version=0.2.0
 case "$(uname -sm)" in
   "Darwin arm64") target=aarch64-apple-darwin ;;
   "Darwin x86_64") target=x86_64-apple-darwin ;;
@@ -23,7 +23,7 @@ curl -fsSL -O "$url/$name.tar.gz" -O "$url/SHA256SUMS" &&
   ~/.local/bin/aed --help > ~/.claude/skills/aed/SKILL.md
 ```
 
-macOS and Linux on arm64 and x86_64. Windows on x86_64: `aed-0.1.0-x86_64-pc-windows-msvc.zip`.
+macOS and Linux on arm64 and x86_64. Windows on x86_64: `aed-0.2.0-x86_64-pc-windows-msvc.zip`.
 
 ## Use
 

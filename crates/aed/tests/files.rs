@@ -329,11 +329,51 @@ fn backups_that_were_left_are_named() {
     assert_eq!(workspace.files().len(), 2);
 }
 
+#[test]
+fn a_link_stays_and_its_target_is_edited() {
+    let workspace = Workspace::with(&[("dir/real.txt", b"a\n")]);
+    common::link("dir/real.txt", workspace.path("link"));
+    let output = workspace.apply(&["link", "dir/real.txt"], "@@ append\nb\n");
+    assert_eq!(output.exit, 0, "{}", output.text());
+    assert!(
+        output.out.contains("link | +1 -0 | link to "),
+        "{}",
+        output.out
+    );
+    assert_eq!(workspace.text("dir/real.txt"), "a\nb\n");
+    assert!(
+        std::fs::symlink_metadata(workspace.path("link"))
+            .unwrap()
+            .is_symlink()
+    );
+    common::link("nowhere", workspace.path("broken"));
+    let output = workspace.apply(&["broken"], "@@ create\nb\n");
+    assert_eq!(output.exit, 2);
+    assert!(
+        output
+            .error
+            .contains("symbolic link to something that does not exist")
+    );
+}
+
+#[test]
+fn a_second_name_keeps_the_old_content() {
+    let workspace = Workspace::with(&[(A, b"a\n")]);
+    std::fs::hard_link(workspace.path(A), workspace.path("other")).unwrap();
+    let output = workspace.apply(&[A], "@@ append\nb\n");
+    assert!(
+        output.out.contains("had 2 names, only this one is changed"),
+        "{}",
+        output.out
+    );
+    assert_eq!(workspace.text("other"), "a\n");
+}
+
 #[cfg(unix)]
 mod unix {
     use super::*;
     use std::fs::{self, Permissions};
-    use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     #[test]
     fn permissions_are_kept() {
@@ -367,46 +407,6 @@ mod unix {
         assert_eq!(workspace.apply(&[A], "@@ append\nb\n").exit, 0);
         let metadata = fs::metadata(&path).unwrap();
         assert_eq!((metadata.uid(), metadata.gid()), (12345, 12345));
-    }
-
-    #[test]
-    fn a_link_stays_and_its_target_is_edited() {
-        let workspace = Workspace::with(&[("dir/real.txt", b"a\n")]);
-        symlink("dir/real.txt", workspace.path("link")).unwrap();
-        let output = workspace.apply(&["link", "dir/real.txt"], "@@ append\nb\n");
-        assert_eq!(output.exit, 0, "{}", output.text());
-        assert!(
-            output.out.contains("link | +1 -0 | link to "),
-            "{}",
-            output.out
-        );
-        assert_eq!(workspace.text("dir/real.txt"), "a\nb\n");
-        assert!(
-            fs::symlink_metadata(workspace.path("link"))
-                .unwrap()
-                .is_symlink()
-        );
-        symlink("nowhere", workspace.path("broken")).unwrap();
-        let output = workspace.apply(&["broken"], "@@ create\nb\n");
-        assert_eq!(output.exit, 2);
-        assert!(
-            output
-                .error
-                .contains("symbolic link to something that does not exist")
-        );
-    }
-
-    #[test]
-    fn a_second_name_keeps_the_old_content() {
-        let workspace = Workspace::with(&[(A, b"a\n")]);
-        fs::hard_link(workspace.path(A), workspace.path("other")).unwrap();
-        let output = workspace.apply(&[A], "@@ append\nb\n");
-        assert!(
-            output.out.contains("had 2 names, only this one is changed"),
-            "{}",
-            output.out
-        );
-        assert_eq!(workspace.text("other"), "a\n");
     }
 
     #[test]

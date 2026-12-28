@@ -23,7 +23,7 @@ use crate::protocol::{
 };
 use crate::record::{Record, stop_file};
 use crate::results;
-use crate::session::{LOCK, first_run, now_ms};
+use crate::session::{LOCK, first_run, id_of, now_ms};
 use crate::targets::Variables;
 use crate::text::Text;
 use crate::voice;
@@ -92,7 +92,7 @@ fn enter_folder(start: &Start) -> Option<(Vec<Files>, Option<File>)> {
     };
     let session = folder.parent()?;
     if start.folder.is_some() {
-        let is_there = process::folder_id(session) == start.folder;
+        let is_there = id_of(session) == start.folder;
         let has_ended = |job: &Job| first_run(Path::new("..")).is_some_and(|first| job.run < first);
         if !is_there || start.jobs.first().is_some_and(has_ended) {
             return None;
@@ -390,6 +390,7 @@ fn execute(
         notes: Vec::new(),
         masked: Vec::new(),
         left: Vec::new(),
+        output: process::Output::of([&writers.out, &writers.err]),
         mark: lock(shared).folder.map(|id| process::mark_of(id, job.run)),
     };
     let last = run.steps(&writers);
@@ -499,6 +500,7 @@ struct Run<'a> {
     notes: Vec<String>,
     masked: Vec<Masked>,
     left: Vec<Left>,
+    output: process::Output,
     mark: Option<String>,
 }
 
@@ -779,10 +781,11 @@ impl Run<'_> {
     }
 
     fn open(&mut self, path: &Text, options: &OpenOptions) -> io::Result<File> {
-        let path = match path.as_path() == Path::new("/dev/null") {
-            true => process::null_device().to_owned(),
-            false => self.job.place.dir.as_path().join(path.as_path()),
-        };
+        if path.as_path() == Path::new("/dev/null") {
+            let mut options = OpenOptions::new();
+            return options.read(true).write(true).open(process::null_device());
+        }
+        let path = self.job.place.dir.as_path().join(path.as_path());
         if !process::is_named_pipe(&path) {
             return options.open(path);
         }
@@ -875,13 +878,19 @@ impl Run<'_> {
         self.left.extend(left);
     }
 
+    fn holds_output(&self) -> bool {
+        self.groups
+            .iter()
+            .any(|group| group.holds_output(&self.output))
+    }
+
     fn clean_up(&mut self) {
         self.deadline = None;
-        let until = Instant::now() + LINGER;
+        let until = Instant::now() + if self.holds_output() { LINGER } else { DRAIN };
         while self.is_output_open && self.stop.is_none() && Instant::now() < until {
             self.wait(Some(until));
         }
-        if self.is_output_open && self.stop.is_none() {
+        if self.is_output_open && self.stop.is_none() && self.holds_output() {
             self.stop(Reason::Leftover, GRACE);
         }
         if self.stop.is_none() {

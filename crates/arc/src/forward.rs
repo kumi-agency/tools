@@ -1,7 +1,6 @@
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -10,10 +9,18 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use crate::client::{self, Connection, How};
 use crate::files;
 use crate::model::{Error, ErrorCode, printable};
-use crate::request::Caller;
+use crate::request::{Caller, Reply, Request};
 use crate::transport::{Ssh, Target};
+
+#[cfg(unix)]
+#[path = "forward/unix.rs"]
+mod keeper;
+#[cfg(windows)]
+#[path = "forward/windows.rs"]
+mod keeper;
 
 pub const COMMAND: &str = "__forward";
 const MAX_CONNECTIONS: usize = 100;
@@ -101,6 +108,8 @@ pub struct Wanted {
     pub destination: String,
     pub port: u16,
     pub target: Target,
+    #[serde(default)]
+    pub is_windows: bool,
     pub address: Option<IpAddr>,
     pub caller: Caller,
 }
@@ -147,15 +156,13 @@ pub fn list() -> Result<Vec<Forward>, Error> {
 pub fn open(wanted: &Wanted) -> Result<Forward, Error> {
     let failed = |error: io::Error| Error::io(format!("cannot start the forward: {error}"));
     let wanted = serde_json::to_string(wanted).map_err(|error| failed(error.into()))?;
-    let mut child = Command::new(files::program().map_err(failed)?)
+    let mut command = Command::new(files::program().map_err(failed)?);
+    command
         .args([COMMAND, &wanted])
-        .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(failed)?;
+        .stderr(Stdio::null());
+    let mut child = keeper::spawn(&mut command).map_err(failed)?;
     let mut said = String::new();
     let from = child.stdout.as_mut().expect("it was asked for");
     from.read_to_string(&mut said).map_err(failed)?;
@@ -172,13 +179,7 @@ pub fn close(forward: &Forward) -> Result<(), Error> {
             let _ = std::fs::remove_file(record(&folder, forward.port));
             return Ok(());
         }
-        let is_late = start.elapsed() > Duration::from_secs(2);
-        let signal = if is_late {
-            libc::SIGKILL
-        } else {
-            libc::SIGTERM
-        };
-        unsafe { libc::kill(-forward.pid, signal) };
+        keeper::end(forward.pid, start.elapsed() > Duration::from_secs(2));
         if start.elapsed() > Duration::from_secs(4) {
             let message = format!("process {} does not end", forward.pid);
             return Err(Error::io(message));
@@ -187,8 +188,24 @@ pub fn close(forward: &Forward) -> Result<(), Error> {
     }
 }
 
+pub fn reach(
+    connection: &mut Connection,
+    target: &Target,
+) -> Result<Result<IpAddr, String>, Error> {
+    let request = Request::Reach {
+        host: target.host.clone(),
+        port: target.port,
+    };
+    match connection.ask(&request)? {
+        Reply::Reached(found) => Ok(found),
+        _ => Err(Error::new(ErrorCode::Protocol, "this is no answer to that")),
+    }
+}
+
 pub fn main(wanted: Option<&str>) -> ExitCode {
-    unsafe { libc::setsid() };
+    if keeper::stay().is_err() {
+        return ExitCode::FAILURE;
+    }
     let wanted = wanted.and_then(|wanted| serde_json::from_str(wanted).ok());
     let Some(wanted) = wanted else {
         return ExitCode::FAILURE;
@@ -198,7 +215,7 @@ pub fn main(wanted: Option<&str>) -> ExitCode {
     let said = serde_json::to_string(&said).unwrap_or_default();
     let mut out = io::stdout();
     let _ = out.write_all(said.as_bytes()).and_then(|()| out.flush());
-    if close_output().is_err() {
+    if keeper::close_output().is_err() {
         return ExitCode::FAILURE;
     }
     let Ok((forward, listeners, _lock)) = held else {
@@ -206,10 +223,12 @@ pub fn main(wanted: Option<&str>) -> ExitCode {
     };
     let ssh = Ssh {
         destination: wanted.destination,
+        is_windows: wanted.is_windows,
     };
     let keeper = Arc::new(Keeper {
         ssh,
         forward: Mutex::new(forward),
+        address: Mutex::new(None),
         open: Mutex::new(0),
         closed: Condvar::new(),
     });
@@ -224,16 +243,6 @@ pub fn main(wanted: Option<&str>) -> ExitCode {
         let _ = thread.join();
     }
     ExitCode::SUCCESS
-}
-
-fn close_output() -> io::Result<()> {
-    use std::os::fd::AsRawFd;
-
-    let nothing = std::fs::File::options().write(true).open("/dev/null")?;
-    match unsafe { libc::dup2(nothing.as_raw_fd(), libc::STDOUT_FILENO) } {
-        -1 => Err(io::Error::last_os_error()),
-        _ => Ok(()),
-    }
 }
 
 type Held = (Forward, Vec<TcpListener>, std::fs::File);
@@ -326,6 +335,7 @@ fn listen(port: u16, address: Option<IpAddr>) -> Result<(u16, Vec<TcpListener>),
 struct Keeper {
     ssh: Ssh,
     forward: Mutex<Forward>,
+    address: Mutex<Option<IpAddr>>,
     open: Mutex<usize>,
     closed: Condvar,
 }
@@ -359,7 +369,8 @@ impl Keeper {
     fn carry(&self, near: &TcpStream) -> Result<(), String> {
         let target = self.forward().target.clone();
         let _ = near.set_nodelay(true);
-        let stream = self.ssh.connect(&target);
+        let address = self.address(&target)?;
+        let stream = self.ssh.connect(address.as_ref().unwrap_or(&target));
         let mut stream = stream.map_err(|error| error.message)?;
         let to = stream.to.take().expect("it is there");
         let mut from = stream.from.take().expect("it is there");
@@ -376,6 +387,10 @@ impl Keeper {
         }
         let end = stream.process.end(Duration::ZERO);
         let _ = near.shutdown(Shutdown::Both);
+        if let Ok(0) = has_answered {
+            *self.address.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            self.address(&target)?;
+        }
         match has_answered {
             Ok(0) if end.said.to_lowercase().contains("forwarding") => Err(format!(
                 "a connection to {target} was refused there; most likely nothing listens yet"
@@ -386,6 +401,27 @@ impl Keeper {
                 .map_or(Ok(()), |error| Err(error.message)),
             _ => Ok(()),
         }
+    }
+
+    fn address(&self, target: &Target) -> Result<Option<Target>, String> {
+        if !self.ssh.is_windows {
+            return Ok(None);
+        }
+        let known = *self.address.lock().unwrap_or_else(PoisonError::into_inner);
+        let address = match known {
+            Some(address) => address,
+            None => {
+                let connection = client::open_installed(&self.ssh, How::default());
+                let found = connection.and_then(|mut one| reach(&mut one, target));
+                let found = found.map_err(|error| error.message)?;
+                found.map_err(|problem| format!("cannot connect to {target} there: {problem}"))?
+            }
+        };
+        *self.address.lock().unwrap_or_else(PoisonError::into_inner) = Some(address);
+        Ok(Some(Target {
+            host: address.to_string(),
+            port: target.port,
+        }))
     }
 
     fn forward(&self) -> std::sync::MutexGuard<'_, Forward> {

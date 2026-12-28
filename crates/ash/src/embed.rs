@@ -39,6 +39,13 @@ pub fn init() {
     let result = match command.as_ref().and_then(|command| command.to_str()) {
         Some(supervisor::COMMAND) => supervisor::main(),
         Some(cleanup::COMMAND) => cleanup::main(),
+        #[cfg(windows)]
+        Some(crate::process::ASK) => {
+            let numbers = std::env::args()
+                .skip(2)
+                .filter_map(|number| number.parse().ok());
+            crate::process::ask_from_console(&numbers.collect::<Vec<_>>())
+        }
         _ => {
             IS_READY.store(true, Ordering::Relaxed);
             return;

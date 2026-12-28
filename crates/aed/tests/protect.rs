@@ -1,6 +1,6 @@
 mod common;
 
-use common::{Output, Workspace};
+use common::{Output, Workspace, link};
 
 const SECRET: &str = "sk-live-0123456789";
 
@@ -67,16 +67,14 @@ fn files_with_secrets_are_refused() {
     assert_eq!(output.exit, 0, "{}", output.text());
 }
 
-#[cfg(unix)]
 #[test]
 fn links_to_secrets_are_refused() {
-    use std::os::unix::fs::symlink;
     let workspace = Workspace::new();
     workspace.put(".env", env_file());
     workspace.put("dir/.env.local", env_file());
-    symlink(".env", workspace.path("settings.txt")).unwrap();
-    symlink("settings.txt", workspace.path("twice.txt")).unwrap();
-    symlink("dir", workspace.path("linked")).unwrap();
+    link(".env", workspace.path("settings.txt"));
+    link("settings.txt", workspace.path("twice.txt"));
+    link("dir", workspace.path("linked"));
     for name in [
         "settings.txt",
         "twice.txt",
@@ -187,11 +185,10 @@ fn files_outside_are_refused_with_the_way_to_allow_them() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_out_of_the_directory_is_refused() {
     let workspace = Workspace::with(&[("inner/x", b""), ("out.txt", b"a\n")]);
-    std::os::unix::fs::symlink("../out.txt", workspace.path("inner/link")).unwrap();
+    link("../out.txt", workspace.path("inner/link"));
     let mut command = workspace.command();
     command
         .current_dir(workspace.path("inner"))

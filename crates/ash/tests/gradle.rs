@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 mod common;
 
 use std::fs;
@@ -137,7 +135,11 @@ impl Project {
     }
 
     fn gradle(&self, args: &[&str]) -> String {
-        let mut command = Command::new("gradle");
+        let mut command = Command::new(if cfg!(windows) {
+            "gradle.bat"
+        } else {
+            "gradle"
+        });
         command
             .args(args)
             .current_dir(&self.0.root)
@@ -203,11 +205,18 @@ fn builds_of_gradle_and_their_daemon() {
         assert_eq!(has_reason, n % 2 == 0, "{n}");
     }
     assert!(!output.out.contains("does not say why"));
-    assert!(output.out.contains("in a session of its own: java (pgid "));
+    let left = match cfg!(windows) {
+        true => "left running in the background: ",
+        false => "in a session of its own: java (pgid ",
+    };
+    assert!(output.out.contains(left));
     let daemons = project.daemons();
     assert_eq!(daemons.len(), 1);
     let status = project.ash(&["status"]);
-    let listed = format!("(java, pgid {})", daemons[0].pid);
+    let listed = match cfg!(windows) {
+        true => "left:  #1 ".to_owned(),
+        false => format!("(java, pgid {})", daemons[0].pid),
+    };
     assert!(status.out.contains(&listed));
 
     project.0.put(
@@ -223,7 +232,7 @@ fn builds_of_gradle_and_their_daemon() {
     assert!(new.contains(&format!("{failing}5")) && !new.contains(&format!("{failing}4")));
     assert!(new.contains("[ash: result file] expected"));
     assert!(gone.contains(&format!("{failing}4")));
-    assert!(!output.out.contains("in a session of its own"));
+    assert!(!output.out.contains(left));
 
     project
         .0
@@ -322,11 +331,16 @@ fn reasons_of_several_modules() {
     assert!(out.contains(&title));
     assert!(out.contains("com.example.UnitTest > holds"));
     assert!(out.contains("amount of x") && out.contains("Unit.java:3"));
-    let script = project.0.put(
-        "build.sh",
-        format!("cd {dir} && exec gradle cleanTest test\n"),
-    );
-    let out = run(&["-C", "a", "--", "sh", &script]);
+    let out = match cfg!(windows) {
+        true => {
+            let text = format!("@cd /d {dir} && gradle cleanTest test\r\n");
+            run(&["-C", "a", "--", &project.0.put("build.cmd", text)])
+        }
+        false => {
+            let text = format!("cd {dir} && exec gradle cleanTest test\n");
+            run(&["-C", "a", "--", "sh", &project.0.put("build.sh", text)])
+        }
+    };
     assert!(expected("x").iter().all(|line| out.contains(line)));
 
     let long = "test { testLogging { exceptionFormat 'full' } }\n";

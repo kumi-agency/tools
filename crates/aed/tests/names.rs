@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
 
-use common::{Output, Workspace};
+use common::{Output, Workspace, link};
 use serde_json::{Value, json};
 
 const PROGRAM: &str = r#"
@@ -402,20 +402,18 @@ fn a_name_opens_only_its_directory() {
     session.done(&borrowed(&args), ADD);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_link_does_not_lead_out_of_a_name() {
-    use std::os::unix::fs::symlink;
     let session = Session::with_ash(&[("lib", "lib"), ("link", "link")]);
-    symlink("../api", session.all.path("lib/out")).unwrap();
+    link("../api", session.all.path("lib/out"));
     let error = session.refused(&["apply", "@lib/out/a.txt"], ADD);
     let lib = session.whole("lib");
     assert!(
         error.contains(&format!("is outside of {lib}, where")),
         "{error}"
     );
-    symlink("deep/b.txt", session.all.path("lib/in.txt")).unwrap();
-    symlink("lib", session.all.path("link")).unwrap();
+    link("deep/b.txt", session.all.path("lib/in.txt"));
+    link("lib", session.all.path("link"));
     let output = session.done(&["apply", "@link/in.txt"], ADD);
     assert!(output.out.contains(" | link to "), "{}", output.out);
     assert_eq!(session.all.text("lib/deep/b.txt"), "three\nnew\n");

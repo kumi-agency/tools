@@ -176,7 +176,6 @@ fn every_option_is_listed_and_no_other_is_named() {
     }
 }
 
-#[cfg(unix)]
 fn examples(text: &str) -> Vec<String> {
     let blocks = text.split("```sh\n").skip(1);
     let lines = blocks.flat_map(|block| block.split("```").next().unwrap().lines());
@@ -184,7 +183,6 @@ fn examples(text: &str) -> Vec<String> {
     lines.filter(is_command).map(str::to_owned).collect()
 }
 
-#[cfg(unix)]
 fn project() -> Workspace {
     let workspace = Workspace::new();
     for name in ["api", "web"] {
@@ -214,16 +212,19 @@ fn project() -> Workspace {
         workspace.aid(&["print", &file]);
     }
     std::fs::create_dir_all(workspace.path("services/api/src")).unwrap();
-    let npm = workspace.put("bin-npm", "#!/bin/sh\nexec aid http \"$5\" 200\n");
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
-    std::fs::set_permissions(&npm, mode).unwrap();
     std::fs::create_dir(workspace.path("bin")).unwrap();
-    std::fs::rename(npm, workspace.path("bin/npm")).unwrap();
+    #[cfg(windows)]
+    workspace.put("bin/npm.cmd", "@aid http %5 200\r\n");
+    #[cfg(unix)]
+    {
+        let npm = workspace.put("bin/npm", "#!/bin/sh\nexec aid http \"$5\" 200\n");
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        std::fs::set_permissions(&npm, mode).unwrap();
+    }
     workspace.run(&["bind", "web", "web"]);
     workspace
 }
 
-#[cfg(unix)]
 #[test]
 fn every_example_works() {
     let readme =
@@ -256,16 +257,12 @@ fn every_example_works() {
                     None => command.env_remove(name),
                 };
             }
-            let path = std::env::var("PATH").unwrap();
             let bin = workspace.path("bin");
             let aid = common::aid().parent().unwrap();
-            let path = format!(
-                "{}:{}:{}:{path}",
-                bin.display(),
-                ash.display(),
-                aid.display()
-            );
-            command.env("PATH", path);
+            let path = std::env::var_os("PATH").unwrap();
+            let own = [&bin, ash, aid].map(std::path::Path::to_owned);
+            let path = own.into_iter().chain(std::env::split_paths(&path));
+            command.env("PATH", std::env::join_paths(path).unwrap());
             let output = common::finish(command, "");
             assert_eq!(output.exit, 0, "{name}: {example}: {output:?}");
             assert_eq!(output.error, "", "{name}: {example}");
@@ -290,8 +287,9 @@ fn every_script_works() {
         let workspace = project();
         let mut command = workspace.command(&["eval", "-"]);
         let path = command.get_envs().find(|(name, _)| *name == "PATH");
-        let path = path.unwrap().1.unwrap().to_str().unwrap();
-        let path = format!("{}:{path}", workspace.path("bin").display());
+        let path = std::env::split_paths(path.unwrap().1.unwrap());
+        let path = [workspace.path("bin")].into_iter().chain(path);
+        let path = std::env::join_paths(path).unwrap();
         command.env("PATH", path);
         let output = common::finish(command, script);
         assert_eq!(output.exit, 0, "{script}: {output:?}");

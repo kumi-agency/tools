@@ -285,6 +285,7 @@ impl Supervisor {
     }
 }
 
+#[cfg_attr(windows, allow(unused_variables))]
 fn spawn(given: Option<Input>, copy: bool) -> io::Result<Spawned> {
     let (its_input, to) = process::pipe()?;
     let (from, its_output) = process::pipe()?;
@@ -310,14 +311,12 @@ fn spawn(given: Option<Input>, copy: bool) -> io::Result<Spawned> {
         .stdin(its_input)
         .stdout(its_output)
         .stderr(error);
+    #[cfg(unix)]
+    let program = process::spawn(&mut command)?;
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
-    }
+    let program = process::spawn_apart(&mut command)?;
     Ok(Spawned {
-        supervisor: Supervisor::Program(process::spawn(&mut command)?),
+        supervisor: Supervisor::Program(program),
         to,
         from,
     })

@@ -1,9 +1,12 @@
 #![allow(dead_code)]
 
+mod server;
+mod wire;
+
+use std::env::consts::EXE_SUFFIX;
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -13,20 +16,23 @@ use std::{env, fs, thread};
 
 use arc::model::VERSION;
 use serde_json::Value;
+use server::Server;
+
+pub const HELPER: &str = env!("CARGO_BIN_EXE_ssh-for-tests");
 
 pub struct Bench {
     pub root: PathBuf,
     pub near: PathBuf,
     pub far: PathBuf,
     pub gate: Gate,
-    daemon: Child,
+    daemon: Daemon,
     others: Vec<Other>,
 }
 
 pub struct Other {
     pub far: PathBuf,
     pub gate: Gate,
-    daemon: Child,
+    daemon: Daemon,
 }
 
 #[derive(Default)]
@@ -44,7 +50,18 @@ pub struct Output {
     pub took: Duration,
 }
 
+pub fn slashes(text: &str) -> String {
+    match cfg!(windows) {
+        true => text.replace('\\', "/"),
+        false => text.to_owned(),
+    }
+}
+
 impl Output {
+    fn has(&self, text: &str) -> bool {
+        slashes(&(self.out.clone() + &self.error)).contains(&slashes(text))
+    }
+
     #[track_caller]
     pub fn json(&self) -> Value {
         let mut lines = self.out.lines();
@@ -68,15 +85,13 @@ impl Output {
 
     #[track_caller]
     pub fn says(self, text: &str) -> Self {
-        let all = self.out.clone() + &self.error;
-        assert!(all.contains(text), "no '{text}' in {self:#?}");
+        assert!(self.has(text), "no '{text}' in {self:#?}");
         self
     }
 
     #[track_caller]
     pub fn never_says(self, text: &str) -> Self {
-        let all = self.out.clone() + &self.error;
-        assert!(!all.contains(text), "'{text}' in {self:#?}");
+        assert!(!self.has(text), "'{text}' in {self:#?}");
         self
     }
 }
@@ -91,18 +106,161 @@ fn run(program: &str, args: &[&str]) {
     assert!(output.status.success(), "{program} {args:?}: {output:?}");
 }
 
-fn link(from: &Path, to: &Path) {
+pub fn link(from: &Path, to: &Path) {
     fs::create_dir_all(to.parent().unwrap()).unwrap();
     if fs::hard_link(from, to).is_err() {
         fs::copy(from, to).unwrap();
     }
 }
 
-fn runner(far: &Path) -> PathBuf {
-    far.join(format!(".local/share/arc/runners/{VERSION}/arc"))
+fn plain(path: PathBuf) -> PathBuf {
+    let text = path.to_str().unwrap();
+    text.strip_prefix(r"\\?\")
+        .map_or(path.clone(), PathBuf::from)
 }
 
-fn serve(root: &Path, name: &str, far: &Path, settings: &str) -> (Gate, Child) {
+pub fn executable(path: &Path) {
+    #[cfg(unix)]
+    fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    #[cfg(windows)]
+    let _ = path;
+}
+
+pub fn is_executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    return std::os::unix::fs::MetadataExt::mode(&path.metadata().unwrap()) & 0o111 == 0o111;
+    #[cfg(windows)]
+    path.is_file()
+}
+
+pub fn program(folder: &Path, name: &str, text: &str) {
+    if cfg!(windows) {
+        put(folder, &format!("{name}.sh"), text);
+        let place = folder.join(format!("{name}.exe"));
+        if !place.exists() {
+            link(Path::new(HELPER), &place);
+        }
+        return;
+    }
+    executable(&put(folder, name, text));
+}
+
+pub fn symlink(target: impl AsRef<Path>, at: impl AsRef<Path>) -> std::io::Result<()> {
+    let (target, at) = (target.as_ref(), at.as_ref());
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(target, at);
+    #[cfg(windows)]
+    match at.parent().unwrap().join(target).is_dir() {
+        true => std::os::windows::fs::symlink_dir(target, at),
+        false => std::os::windows::fs::symlink_file(target, at),
+    }
+}
+
+pub fn in_url(path: &Path) -> String {
+    let path = slashes(path.to_str().unwrap());
+    match cfg!(windows) {
+        true => format!("/{path}"),
+        false => path,
+    }
+}
+
+pub fn quoted(text: &str) -> String {
+    ash::text::command_line(&[text])
+}
+
+pub fn in_shell(path: &Path) -> String {
+    let path = path.to_str().unwrap();
+    match path.split_once(':') {
+        Some((disk, rest)) if cfg!(windows) => {
+            format!("/{}{}", disk.to_lowercase(), rest.replace('\\', "/"))
+        }
+        _ => path.to_owned(),
+    }
+}
+
+#[cfg(unix)]
+pub const STOPS: [i32; 2] = [libc::SIGTERM, libc::SIGINT];
+#[cfg(windows)]
+pub const STOPS: [i32; 1] = [2];
+
+pub fn can_be_stopped(command: &mut Command) {
+    #[cfg(unix)]
+    let _ = command;
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::{
+            Console::AllocConsole, Threading::CREATE_NEW_PROCESS_GROUP,
+        };
+
+        unsafe { AllocConsole() };
+        std::os::windows::process::CommandExt::creation_flags(command, CREATE_NEW_PROCESS_GROUP);
+    }
+}
+
+pub fn stop(child: &Child, signal: i32) {
+    #[cfg(unix)]
+    let done = unsafe { libc::kill(child.id() as i32, signal) } == 0;
+    #[cfg(windows)]
+    let done = {
+        use windows_sys::Win32::System::Console::{CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent};
+
+        assert_eq!(signal, STOPS[0]);
+        unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id()) != 0 }
+    };
+    assert!(done);
+}
+
+fn wrap_ssh(folder: &Path, config: &str) {
+    let wrapper = folder.join(format!("ssh{EXE_SUFFIX}"));
+    if stands_in() {
+        return link(Path::new(HELPER), &wrapper);
+    }
+    let ssh = find("ssh");
+    let script = format!("#!/bin/sh\nexec {} -F {config} \"$@\"\n", ssh.display());
+    fs::write(&wrapper, script).unwrap();
+    executable(&wrapper);
+}
+
+fn runner(far: &Path) -> PathBuf {
+    far.join(format!(
+        ".local/share/arc/runners/{VERSION}/arc{EXE_SUFFIX}"
+    ))
+}
+
+pub fn stands_in() -> bool {
+    cfg!(windows) || env::var_os("ARC_TEST_STAND_IN").is_some()
+}
+
+enum Daemon {
+    Real(Child),
+    StandIn(Server),
+}
+
+impl Daemon {
+    fn stop(&mut self) {
+        match self {
+            Self::Real(child) => {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            Self::StandIn(server) => server.stop(),
+        }
+    }
+}
+
+fn serve(root: &Path, name: &str, far: &Path, settings: &str) -> (Gate, Daemon) {
+    if stands_in() {
+        let server = Server::start(root, far, settings);
+        let gate = Gate::new(server.port);
+        let ports = fs::read_to_string(root.join("ports")).unwrap_or_default();
+        let names: &[&str] = match name {
+            "sshd" => &["box", "gpu-01"],
+            name => &[name],
+        };
+        let lines = names.iter().map(|name| format!("{name} {}\n", gate.port));
+        fs::write(root.join("ports"), ports + &lines.collect::<String>()).unwrap();
+        return (gate, Daemon::StandIn(server));
+    }
     let _ = fs::create_dir_all("/run/sshd");
     let file = root.join(format!("{name}_config"));
     let log = root.join(format!("{name}.log"));
@@ -128,7 +286,7 @@ fn serve(root: &Path, name: &str, far: &Path, settings: &str) -> (Gate, Child) {
         loop {
             let said = fs::read_to_string(&log).unwrap();
             if said.contains("Server listening") {
-                return (Gate::new(port), daemon);
+                return (Gate::new(port), Daemon::Real(daemon));
             }
             assert!(start.elapsed().as_secs() < 10, "{said}");
             if daemon.try_wait().unwrap().is_some() {
@@ -163,12 +321,17 @@ impl Bench {
         let root = env::temp_dir().join(format!("arc-test-{}-{count}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();
+        let root = plain(root);
         let (near, far) = (root.join("near"), root.join("far"));
         for folder in [&near.join("bin"), &far] {
             fs::create_dir_all(folder).unwrap();
         }
         let path = |name: &str| root.join(name).to_str().unwrap().to_owned();
         for key in ["host", "user"] {
+            if stands_in() {
+                fs::write(root.join(format!("{key}.pub")), format!("{key}\n")).unwrap();
+                continue;
+            }
             run(
                 "ssh-keygen",
                 &["-q", "-t", "ed25519", "-N", "", "-f", &path(key)],
@@ -188,16 +351,12 @@ impl Bench {
             path("known"),
         );
         fs::write(root.join("ssh_config"), config).unwrap();
-        let ssh = find("ssh");
-        let wrapper = near.join("bin/ssh");
-        let script = format!(
-            "#!/bin/sh\nexec {} -F {} \"$@\"\n",
-            ssh.display(),
-            path("ssh_config")
-        );
-        fs::write(&wrapper, script).unwrap();
-        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+        wrap_ssh(&near.join("bin"), &path("ssh_config"));
 
+        if cfg!(windows) {
+            let program = Path::new(env!("CARGO_BIN_EXE_arc"));
+            link(program, &near.join("bin/arc.exe"));
+        }
         let bench = Self {
             root,
             near,
@@ -210,6 +369,14 @@ impl Bench {
             link(Path::new(env!("CARGO_BIN_EXE_arc")), &bench.runner());
         }
         bench
+    }
+
+    pub fn program(&self) -> PathBuf {
+        let program = PathBuf::from(env!("CARGO_BIN_EXE_arc"));
+        if cfg!(unix) {
+            return program;
+        }
+        self.near.join("bin/arc.exe")
     }
 
     pub fn runner(&self) -> PathBuf {
@@ -250,7 +417,7 @@ impl Bench {
     }
 
     pub fn command<S: AsRef<OsStr>>(&self, args: &[S]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_arc"));
+        let mut command = Command::new(self.program());
         let path = env::var_os("PATH").unwrap_or_default();
         let path = [self.near.join("bin")]
             .into_iter()
@@ -260,7 +427,9 @@ impl Bench {
             .current_dir(&self.near)
             .env("PATH", env::join_paths(path).unwrap())
             .env("HOME", &self.near)
+            .env("USERPROFILE", &self.near)
             .env("ARC_SESSION", "test")
+            .env("MSYS2_ARG_CONV_EXCL", "*")
             .stdin(Stdio::null());
         for name in ["ASH_SESSION", "CLAUDE_CODE_SESSION_ID", "ASH_RUN"] {
             command.env_remove(name);
@@ -303,12 +472,10 @@ pub fn put(folder: &Path, name: &str, text: impl AsRef<[u8]>) -> PathBuf {
 
 impl Drop for Bench {
     fn drop(&mut self) {
-        let _ = self.daemon.kill();
-        let _ = self.daemon.wait();
+        self.daemon.stop();
         self.gate.cut();
         for other in &mut self.others {
-            let _ = other.daemon.kill();
-            let _ = other.daemon.wait();
+            other.daemon.stop();
             other.gate.cut();
         }
         if !thread::panicking() {

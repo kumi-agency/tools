@@ -148,7 +148,11 @@ fn a_server_can_start_later() {
     assert_eq!(say(port, "a"), "");
     until("the problem is noted", || {
         let listed = bench.arc(&["forward", "--list"]);
-        listed.out.contains("most likely nothing listens yet")
+        let reason = match cfg!(windows) {
+            true => "there: Connection refused",
+            false => "most likely nothing listens yet",
+        };
+        listed.out.contains(reason)
     });
     shout(TcpListener::bind(("127.0.0.1", far)).unwrap());
     until("answers", || say(port, "a") == "A");

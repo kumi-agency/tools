@@ -1,6 +1,6 @@
 [package]
 name = "ash"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 description = "Run commands in several directories with output of a bounded size, for AI agents"
 repository.workspace = true
@@ -39,11 +39,15 @@ libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
+    "Wdk_System_Threading",
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Console",
+    "Win32_System_Diagnostics_Debug",
     "Win32_System_IO",
     "Win32_System_JobObjects",
+    "Win32_System_Kernel",
+    "Win32_System_Pipes",
     "Win32_System_Threading",
 ] }

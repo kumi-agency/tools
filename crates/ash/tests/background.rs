@@ -170,7 +170,7 @@ fn many_targets_go_on_a_few_at_a_time() {
 
 #[test]
 fn a_failure_and_the_background_are_both_named() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     workspace.put("b/fails", "");
     let shell = "if [ -e fails ]; then echo broken; exit 9; fi; sleep 1";
     let args = ["-C", "a", "-C", "b", "-C", "c", "--detach-after", "300ms"];
@@ -272,7 +272,7 @@ fn the_exit_code_of_a_job_is_kept() {
 
 #[test]
 fn a_job_takes_the_same_commands() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let start = |args: &[&str]| workspace.run(&[&["start", "x"], args].concat());
     let output = start(&["--", "aid", "args", "a b", "$HOME", "&&"]);
     assert_eq!(output.exit, 0);
@@ -462,7 +462,7 @@ starting
 
 #[test]
 fn a_job_is_ready_when_it_says_so() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let port = free_port();
     let line = format!("aid serve pids {port} 300");
     let output = workspace.run(&["start", "a", "--wait-pattern", r"^listening on \d+$", &line]);
@@ -489,7 +489,7 @@ fn a_job_is_ready_when_it_says_so() {
 
 #[test]
 fn a_port_is_free_after_the_end_of_its_job() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let port = free_port();
     let shell = format!("aid serve pids {port} 0 & aid hold pids 60000 & wait");
     let port_option = port.to_string();
@@ -606,12 +606,18 @@ fn one_job_of_a_call_can_be_stopped() {
 #[test]
 fn a_job_has_time_to_clean_up_but_not_for_ever() {
     let workspace = Workspace::new();
-    let shell = "trap 'sleep 0.5; echo cleaned; exit 0' TERM; echo set; sleep 60 & wait";
+    let shell = match cfg!(windows) {
+        true => "aid clean 500",
+        false => "trap 'sleep 0.5; echo cleaned; exit 0' TERM; echo set; sleep 60 & wait",
+    };
     workspace.run(&["start", "x", "--wait-pattern", "set", "--shell", shell]);
     let output = workspace.run(&["stop", "x"]);
     assert!(output.took < Duration::from_secs(3), "{:?}", output.took);
     assert_eq!(workspace.run(&["log", "x"]).body(), "set\ncleaned\n");
-    let shell = "trap '' TERM; echo set; while :; do sleep 0.1; done";
+    let shell = match cfg!(windows) {
+        true => "aid clean never",
+        false => "trap '' TERM; echo set; while :; do sleep 0.1; done",
+    };
     workspace.run(&["start", "x", "--wait-pattern", "set", "--shell", shell]);
     let output = workspace.run(&["stop", "x", "--grace", "700ms"]);
     assert_eq!(output.exit, 0);
@@ -627,8 +633,8 @@ fn a_job_has_time_to_clean_up_but_not_for_ever() {
 #[test]
 fn what_a_command_has_left_can_be_stopped() {
     let workspace = Workspace::new();
-    let shell = "aid hold pids 60000 > hold.log 2>&1 &";
-    let output = workspace.run(&["run", "--shell", shell]);
+    let shell = common::in_background("aid hold pids 60000");
+    let output = workspace.run(&["run", "--shell", &shell]);
     assert!(output.out.contains("to end: ash stop 1;"), "{}", output.out);
     let processes = workspace.noted("pids", 1);
     let output = workspace.run(&["stop", "1"]);
@@ -644,7 +650,11 @@ fn what_a_command_has_left_can_be_stopped() {
 #[test]
 fn no_signal_goes_to_a_stranger() {
     let workspace = Workspace::new();
-    workspace.run(&["start", "x", "env -u ASH_RUN aid hold pids 60000"]);
+    let line = match cfg!(windows) {
+        true => "aid hold pids 60000",
+        false => "env -u ASH_RUN aid hold pids 60000",
+    };
+    workspace.run(&["start", "x", line]);
     let processes = workspace.noted("pids", 1);
     let record = workspace.session().join("runs").join("1.json");
     let text = std::fs::read(&record).unwrap();
@@ -669,16 +679,14 @@ fn a_job_whose_supervisor_was_killed() {
     let processes = workspace.noted("pids", 2);
     let record = workspace.session().join("runs").join("1.json");
     let record: Value = serde_json::from_slice(&std::fs::read(record).unwrap()).unwrap();
-    let supervisor = record["supervisor"]["pid"].as_u64().unwrap() as i32;
-    unsafe { libc::kill(supervisor, libc::SIGKILL) };
+    let supervisor = record["supervisor"]["pid"].as_u64().unwrap() as u32;
+    common::send(supervisor, common::KILL);
     let output = workspace.run(&["wait", "x", "--timeout", "5s"]);
     assert_eq!(output.exit, 125, "{output:?}");
     assert!(output.out.contains(" lost\n"), "{}", output.out);
     let status = workspace.run(&["status"]).out;
-    assert!(
-        status.contains("x #1 lost") && status.contains("left:  #1 "),
-        "{status}"
-    );
+    assert!(status.contains("x #1 lost"), "{status}");
+    assert_eq!(status.contains("left:  #1 "), cfg!(unix), "{status}");
     assert_eq!(workspace.run(&["stop", "x"]).exit, 0);
     assert!(all_gone(&processes, Duration::ZERO));
 }
@@ -690,8 +698,8 @@ fn a_supervisor_that_hangs_does_not_save_its_job() {
     let processes = workspace.noted("pids", 2);
     let record = workspace.session().join("runs").join("1.json");
     let record: Value = serde_json::from_slice(&std::fs::read(record).unwrap()).unwrap();
-    let supervisor = record["supervisor"]["pid"].as_u64().unwrap() as i32;
-    unsafe { libc::kill(supervisor, libc::SIGSTOP) };
+    let supervisor = record["supervisor"]["pid"].as_u64().unwrap() as u32;
+    common::freeze(supervisor);
     let output = workspace.run(&["stop", "x", "--grace", "100ms"]);
     assert_eq!(output.exit, 0, "{output:?}");
     assert!(output.took < Duration::from_secs(5), "{:?}", output.took);

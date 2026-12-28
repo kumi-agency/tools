@@ -5,8 +5,9 @@ use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ash::process::Identity;
-use common::{Output, Workspace, all_gone, finish, is_running};
+#[cfg(unix)]
+use common::finish;
+use common::{Output, Workspace, all_gone, is_running};
 use serde_json::Value;
 
 fn at_the_same_time<T: Send>(
@@ -102,15 +103,21 @@ fn a_new_session_is_not_mixed_with_the_old_one() {
 
 fn is_not_mixed(end: &[&str], title: &str) {
     let workspace = Workspace::new();
-    let slow = "trap 'sleep 1; exit 0' TERM; echo > slow; while :; do sleep 0.05; done";
-    workspace.run(&["start", "old", "--shell", slow]);
-    wait_for(&workspace, "slow");
+    let slow = match cfg!(windows) {
+        true => "aid clean 1000",
+        false => "trap 'sleep 1; exit 0' TERM; echo set; while :; do sleep 0.05; done",
+    };
+    workspace.run(&["start", "old", "--wait-pattern", "set", "--shell", slow]);
     let (ended, ()) = at_the_same_time(&workspace, end, || {
         thread::sleep(Duration::from_millis(300));
         workspace.run(&["start", "new", "--", "aid", "hold", "new", "60000"]);
     });
     assert_eq!(ended.exit, 0, "{ended:?}");
     let status = workspace.run(&["status"]);
+    let title = match cfg!(windows) && status.out.contains("new #2") {
+        true => "new #2",
+        false => title,
+    };
     let running = format!("jobs:  {title} running");
     assert!(status.out.contains(&running), "{}", status.out);
     let new = workspace.noted("new", 1);
@@ -134,8 +141,10 @@ fn a_folder_is_not_taken_for_an_earlier_one() {
     for _ in 0..20 {
         std::fs::create_dir(&path).unwrap();
         let id = folder_id(&path).unwrap();
-        assert_eq!(file_id(&std::fs::File::open(&path).unwrap()), Some(id));
-        assert_ne!(id.2, 0, "when it was created is not known");
+        if cfg!(unix) {
+            assert_eq!(file_id(&std::fs::File::open(&path).unwrap()), Some(id));
+        }
+        assert_eq!(id.2 == 0, cfg!(windows), "when it was created");
         assert!(ids.insert(id), "{ids:?}");
         std::fs::remove_dir(&path).unwrap();
         thread::sleep(Duration::from_millis(11));
@@ -170,7 +179,7 @@ fn many_calls_that_run_and_end_do_not_fail() {
 #[test]
 fn later_descendants_end_with_the_others() {
     for end in [&["stop", "1"][..], &["end"]] {
-        let workspace = Workspace::new();
+        let workspace = Workspace::posix();
         let text = "(sleep 0.4; aid hold pids 60000 & sleep 0.2) > /dev/null 2>&1 &";
         let output = workspace.run(&["run", "--shell", text]);
         assert!(
@@ -187,6 +196,7 @@ fn later_descendants_end_with_the_others() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn nothing_starts_after_the_time_limit() {
     let workspace = Workspace::new();
@@ -204,6 +214,7 @@ fn nothing_starts_after_the_time_limit() {
     assert!(!workspace.path("started").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_job_that_cannot_start_yet_blocks_nobody() {
     let workspace = Workspace::new();
@@ -223,6 +234,7 @@ fn a_job_that_cannot_start_yet_blocks_nobody() {
     assert!(output.out.contains("stopped waits #1"), "{output:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn signals_that_are_ignored_outside_do_not_protect_a_job() {
     let workspace = Workspace::new();
@@ -264,21 +276,22 @@ fn a_signal_while_a_command_goes_to_the_background() {
         "pids",
         "60000",
     ]);
+    common::alone(&mut command);
     let child = command.stdout(Stdio::piped()).spawn().unwrap();
     let processes = workspace.noted("pids", 1);
-    let supervisor = record(&workspace, 1)["supervisor"]["pid"].as_u64().unwrap();
-    let supervisor = Identity::of(supervisor as u32);
-    assert!(ash::process::signal(supervisor, libc::SIGSTOP));
+    let supervisor = record(&workspace, 1)["supervisor"]["pid"].as_u64().unwrap() as u32;
+    common::freeze(supervisor);
     thread::sleep(Duration::from_millis(700));
-    assert!(ash::process::signal(
-        Identity::of(child.id()),
-        libc::SIGTERM
-    ));
+    common::send(child.id(), common::TERMINATE);
     thread::sleep(Duration::from_millis(100));
-    assert!(ash::process::signal(supervisor, libc::SIGCONT));
+    common::thaw(supervisor);
     let output = child.wait_with_output().unwrap();
     let text = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(output.status.code(), Some(128 + libc::SIGTERM), "{text}");
+    assert_eq!(
+        output.status.code(),
+        Some(128 + common::TERMINATE),
+        "{text}"
+    );
     assert!(text.contains(" interrupted ("), "{text}");
     assert!(all_gone(&processes, Duration::ZERO));
 }

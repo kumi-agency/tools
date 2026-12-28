@@ -112,6 +112,37 @@ jobs:
           tar -xzf packages/*.tar.gz -C packages --strip-components=1
           ci/machine.sh "${{ matrix.system }}" packages/arc
 
+  windows:
+    needs: [plan, test]
+    if: contains(fromJSON(needs.plan.outputs.tools), 'arc')
+    name: arc from and to Windows
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: arc-x86_64-*
+          path: packages
+          merge-multiple: true
+      - run: |
+          mkdir built
+          tar -xzf packages/*-windows-msvc.tar.gz -C built --strip-components=1
+          tar -xzf packages/*-linux-musl.tar.gz -C built --strip-components=1
+      - shell: powershell
+        run: ci/windows.ps1
+      - shell: powershell
+        run: |
+          wsl -d box -- /root/try.sh
+          exit $LASTEXITCODE
+      - if: ${{ !cancelled() }}
+        run: |
+          MSYS2_ARG_CONV_EXCL='*' wsl -d box -- /usr/sbin/sshd -D -p 2222 &
+          sleep 3
+          ssh-keyscan localhost > ~/.ssh/known_hosts
+          ssh-keyscan -p 2222 localhost >> ~/.ssh/known_hosts
+          crates/arc/scripts/try-from-windows.sh built/arc.exe "$USERNAME@localhost" ssh://root@localhost:2222 built/arc
+
   mac:
     needs: [plan, check, test]
     runs-on: macos-latest
@@ -168,7 +199,7 @@ jobs:
           path: dist/arc-*
 
   tested:
-    needs: [plan, check, test, machine, mac]
+    needs: [plan, check, test, machine, windows, mac]
     if: ${{ !cancelled() && needs.check.result == 'success' && needs.mac.result != 'skipped' }}
     name: ${{ matrix.tool }} is tested
     runs-on: ubuntu-latest
@@ -179,9 +210,10 @@ jobs:
     env:
       TOOL: ${{ matrix.tool }}
       MACHINE: ${{ needs.machine.result }}
+      WINDOWS: ${{ needs.windows.result }}
     steps:
       - uses: actions/checkout@v7
-      - run: test "$TOOL" != arc || test "$MACHINE" = success
+      - run: test "$TOOL" != arc || test "$MACHINE $WINDOWS" = "success success"
       - uses: actions/download-artifact@v8
         with:
           pattern: ${{ matrix.tool }}-*

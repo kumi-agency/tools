@@ -2,18 +2,19 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use crate::diff::vcs::normalized;
+use crate::files::{real, with_slashes};
 use crate::session::workspace;
 
 pub fn repository(top: &Path) -> Option<PathBuf> {
     let git = top.join(".git");
     if git.is_dir() {
-        return real(&git);
+        return real(&git).ok();
     }
     if let Ok(link) = fs::read_to_string(&git) {
         let dir = top.join(link.strip_prefix("gitdir:")?.trim());
         return match fs::read_to_string(dir.join("commondir")) {
-            Ok(common) => real(&dir.join(common.trim())),
-            Err(_) => real(&dir),
+            Ok(common) => real(&dir.join(common.trim())).ok(),
+            Err(_) => real(&dir).ok(),
         };
     }
     let jj = top.join(".jj/repo");
@@ -23,8 +24,8 @@ pub fn repository(top: &Path) -> Option<PathBuf> {
     };
     let store = repo.join("store");
     match fs::read_to_string(store.join("git_target")) {
-        Ok(target) => real(&store.join(target.trim())),
-        Err(_) => real(&repo),
+        Ok(target) => real(&store.join(target.trim())).ok(),
+        Err(_) => real(&repo).ok(),
     }
 }
 
@@ -35,7 +36,9 @@ pub fn top(dir: &Path) -> &Path {
 pub fn whole(path: &Path) -> PathBuf {
     let cwd = std::env::current_dir().unwrap_or_default();
     let path = normalized(&cwd.join(path));
-    let existing = path.ancestors().find_map(|dir| Some((dir, real(dir)?)));
+    let existing = path
+        .ancestors()
+        .find_map(|dir| Some((dir, real(dir).ok()?)));
     let Some((existing, whole)) = existing else {
         return path;
     };
@@ -45,24 +48,15 @@ pub fn whole(path: &Path) -> PathBuf {
     }
 }
 
-fn real(path: &Path) -> Option<PathBuf> {
-    let real = path.canonicalize().ok()?;
-    Some(
-        match real.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
-            Some(plain) if cfg!(windows) && !plain.starts_with("UNC") => plain.into(),
-            _ => real,
-        },
-    )
-}
-
 pub fn shown(root: &Path, path: &Path) -> PathBuf {
     let file = root.join(path);
     let cwd = whole(Path::new("."));
     if !cwd.starts_with(root) {
-        return file;
+        return file.components().collect();
     }
     let shared = cwd.components().zip(file.components());
     let shared = shared.take_while(|(a, b)| a == b).count();
     let up = cwd.components().skip(shared).map(|_| Component::ParentDir);
-    up.chain(file.components().skip(shared)).collect()
+    let relative: PathBuf = up.chain(file.components().skip(shared)).collect();
+    with_slashes(&relative)
 }

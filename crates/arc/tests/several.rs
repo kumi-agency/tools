@@ -53,7 +53,7 @@ fn each_node_has_a_group_of_its_own() {
     .ok();
     let lines = |name: &str| {
         let home = bench.root.join(name);
-        let home = home.display();
+        let home = common::in_shell(&home);
         format!("{home} 1\n{home} 2\n{home} 3\n\n")
     };
     let (far, mac, arm) = (lines("far"), lines("mac"), lines("arm"));
@@ -151,9 +151,10 @@ fn a_node_that_does_not_answer_is_no_success() {
             "[box] #1",
             "[mac] #1",
             "[arc] 3 nodes: 2 ok, 1 unreachable (arm)\n",
-            "      Retry: `arc run -n arm -C . --shell ",
         ],
     );
+    #[cfg(unix)]
+    in_order(&output, &["      Retry: `arc run -n arm -C . --shell "]);
     let json = run(&bench, &[&["--json"], &call[..]].concat())
         .failed(125)
         .json();
@@ -183,7 +184,10 @@ fn a_node_that_does_not_answer_is_no_success() {
     let json = run(&bench, &[&["--json"], &skips[..]].concat()).ok().json();
     assert_eq!(json["ok"], true);
     assert_eq!(json["data"]["results"][0]["status"], "unreachable");
-    std::fs::write(bench.root.join("known"), "").unwrap();
+    let known = std::fs::read_to_string(bench.root.join("known")).unwrap();
+    let others = known.lines().filter(|line| !line.starts_with("box "));
+    let others: String = others.map(|line| format!("{line}\n")).collect();
+    std::fs::write(bench.root.join("known"), others).unwrap();
     bench.gate.cut();
     let unknown = ["-n", "box", "-n", "mac", "--skip-offline", "--", "true"];
     run(&bench, &unknown)
@@ -196,6 +200,9 @@ fn a_node_that_does_not_answer_is_no_success() {
         .failed(125)
         .says("3 nodes: 0 ok, 3 unreachable (arm, box, mac)");
 
+    if cfg!(windows) {
+        return;
+    }
     bench.other("arm").gate.open();
     let retry = output.out.split('`').nth(1).unwrap().to_owned();
     let host = std::fs::read_to_string(bench.root.join("host.pub")).unwrap();
@@ -488,7 +495,7 @@ fn a_signal_names_all_that_goes_on() {
         bench.root.join("mac/ran").exists()
     });
     std::thread::sleep(Duration::from_millis(300));
-    unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
+    common::stop(&child, common::STOPS[0]);
     let output = end(child).failed(143);
     assert_eq!(
         output.error,
@@ -524,7 +531,7 @@ fn one_node_that_is_gone_does_not_hide_the_others() {
             "/mac\n",
             "[mac] mac has no job #9; the latest is #1",
             "[arc] 4 jobs: 2 ok, 1 failed (mac#9), 1 unreachable (arm#1)",
-            "Retry: `arc wait 'arm#1'`",
+            &format!("Retry: `arc wait {}`", common::quoted("arm#1")),
         ],
     );
     let json = bench

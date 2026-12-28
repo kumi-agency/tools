@@ -14,6 +14,7 @@ use crate::content::Content;
 use crate::diff::patch::unquote;
 use crate::diff::vcs::{Found, check_not_in_directory, failure, path_from_bytes, usage};
 use crate::encoding;
+use crate::files::real;
 use crate::model::{Envelope, Error};
 use crate::places::Place;
 use crate::reader::truncation_note;
@@ -219,8 +220,8 @@ fn open(given: &Path) -> Result<(Subject, Content), Error> {
     let is_link = given
         .symlink_metadata()
         .is_ok_and(|metadata| metadata.is_symlink());
-    let real = given.canonicalize().ok().filter(|_| is_link);
-    let file = real.as_deref().unwrap_or(given);
+    let target = real(given).ok().filter(|_| is_link);
+    let file = target.as_deref().unwrap_or(given);
     let repository = Repository::new(Found::holding(file)?);
     let path = repository.places.rooted(file)?;
     let jj = match repository.has_git {

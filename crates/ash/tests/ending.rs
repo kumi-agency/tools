@@ -4,7 +4,9 @@ use std::process::{Child, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{Workspace, all_gone, finish, is_running};
+#[cfg(unix)]
+use common::finish;
+use common::{Workspace, all_gone, is_running};
 
 #[test]
 fn the_time_limit_ends_everything() {
@@ -102,6 +104,7 @@ fn a_command_that_had_to_wait_has_its_whole_time() {
 fn start(workspace: &Workspace, args: &[&str]) -> Child {
     let mut command = workspace.command(args);
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    common::alone(&mut command);
     command.spawn().unwrap()
 }
 
@@ -155,7 +158,7 @@ fn killing_the_supervisor_ends_the_command_too() {
     );
     let processes = workspace.noted("pids", 2);
     thread::sleep(Duration::from_millis(200));
-    kill(supervisor(&workspace));
+    common::send(supervisor(&workspace), common::KILL);
     let killed_at = Instant::now();
     let output = ash.wait_with_output().unwrap();
     assert!(
@@ -171,31 +174,13 @@ fn killing_the_supervisor_ends_the_command_too() {
     assert_eq!(output.json()["data"]["status"], "lost");
 }
 
-#[cfg(unix)]
-fn kill(process: u32) {
-    unsafe { libc::kill(process as i32, libc::SIGKILL) };
-}
-
-#[cfg(windows)]
-fn kill(process: u32) {
-    let process = process.to_string();
-    let result = std::process::Command::new("taskkill")
-        .args(["/F", "/PID", &process])
-        .output()
-        .unwrap();
-    assert!(result.status.success(), "{result:?}");
-}
-
-#[cfg(unix)]
 #[test]
 fn a_supervisor_that_does_not_answer_is_given_up() {
     let workspace = Workspace::new();
     let ash = start(&workspace, &["run", "aid nest pids 60000"]);
     let processes = workspace.noted("pids", 2);
-    unsafe {
-        libc::kill(supervisor(&workspace) as i32, libc::SIGSTOP);
-        libc::kill(ash.id() as i32, libc::SIGTERM);
-    }
+    common::freeze(supervisor(&workspace));
+    common::send(ash.id(), common::TERMINATE);
     let start = Instant::now();
     let output = ash.wait_with_output().unwrap();
     assert!(
@@ -212,19 +197,19 @@ fn a_supervisor_that_does_not_answer_is_given_up() {
     assert!(all_gone(&processes, Duration::from_secs(1)));
 }
 
-#[cfg(unix)]
 #[test]
 fn a_signal_ends_the_command_and_shows_its_output() {
     let workspace = Workspace::new();
-    for (run, signal) in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP]
-        .into_iter()
-        .enumerate()
-    {
+    let mut signals = vec![common::INTERRUPT, common::TERMINATE];
+    if cfg!(unix) {
+        signals.push(1);
+    }
+    for (run, signal) in signals.into_iter().enumerate() {
         let file = format!("pids{run}");
         let line = format!("aid out before && aid nest {file} 60000 && aid touch after");
         let ash = start(&workspace, &["run", &line]);
         let processes = workspace.noted(&file, 2);
-        unsafe { libc::kill(ash.id() as i32, signal) };
+        common::send(ash.id(), signal);
         let output = ash.wait_with_output().unwrap();
         assert_eq!(output.status.code(), Some(128 + signal));
         let out = String::from_utf8(output.stdout).unwrap();
@@ -237,7 +222,6 @@ fn a_signal_ends_the_command_and_shows_its_output() {
     assert!(!workspace.path("after").exists());
 }
 
-#[cfg(unix)]
 #[test]
 fn a_signal_also_reaches_those_that_wait() {
     let workspace = Workspace::new();
@@ -246,7 +230,7 @@ fn a_signal_also_reaches_those_that_wait() {
     ];
     let ash = start(&workspace, &args);
     workspace.noted("pids", 1);
-    unsafe { libc::kill(ash.id() as i32, libc::SIGINT) };
+    common::send(ash.id(), common::INTERRUPT);
     let output = ash.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(130));
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -280,17 +264,10 @@ fn what_still_holds_the_output_is_ended() {
 #[test]
 fn what_was_put_in_the_background_goes_on() {
     let workspace = Workspace::new();
-    let text = match cfg!(windows) {
-        true => "start /b aid hold pids 60000 > hold.log 2>&1",
-        false => "aid hold pids 60000 > hold.log 2>&1 &",
-    };
-    let output = workspace.run(&["run", "--shell", text]);
+    let text = common::in_background("aid hold pids 60000");
+    let output = workspace.run(&["run", "--shell", &text]);
     assert_eq!(output.exit, 0, "{output:?}");
     let processes = workspace.noted("pids", 1);
-    if cfg!(windows) {
-        assert!(!processes.iter().any(is_running));
-        return;
-    }
     assert!(
         output
             .out

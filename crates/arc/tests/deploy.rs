@@ -1,7 +1,7 @@
 mod common;
 
+use std::env::consts::EXE_SUFFIX;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -22,7 +22,7 @@ fn is_clean(bench: &Bench) -> bool {
         let names = entries.map(|entry| entry.unwrap().file_name());
         names
             .into_iter()
-            .all(|name| !name.to_string_lossy().starts_with(".new"))
+            .all(|name| !name.to_string_lossy().contains("new"))
     })
 }
 
@@ -43,9 +43,9 @@ fn a_missing_runner_is_installed_by_any_call() {
 #[test]
 fn only_a_runner_in_its_own_folder_counts() {
     let bench = bare();
-    let other = format!(".local/share/arc/{VERSION}/arc");
+    let other = format!(".local/share/arc/{VERSION}/arc{EXE_SUFFIX}");
     let other = common::put(&bench.far, &other, "#!/bin/sh\ntouch \"$HOME/ran\"\n");
-    fs::set_permissions(&other, fs::Permissions::from_mode(0o755)).unwrap();
+    common::executable(&other);
     bench
         .arc(&["node", "refresh", "box"])
         .ok()
@@ -83,14 +83,14 @@ fn release(folder: &Path, sum: Option<&str>) {
     let name = format!("arc-{VERSION}-{target}");
     let version = folder.join(format!("arc-v{VERSION}"));
     fs::create_dir_all(version.join(&name)).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_arc"), version.join(&name).join("arc")).unwrap();
+    fs::copy(
+        env!("CARGO_BIN_EXE_arc"),
+        version.join(&name).join(format!("arc{EXE_SUFFIX}")),
+    )
+    .unwrap();
     let archive = format!("{name}.tar.gz");
     let mut tar = Command::new("tar");
-    tar.arg("-czf")
-        .arg(version.join(&archive))
-        .arg("-C")
-        .arg(&version)
-        .arg(&name);
+    tar.args(["-czf", &archive, &name]).current_dir(&version);
     finish(tar).ok();
     let sum = sum.map(str::to_owned).unwrap_or_else(|| {
         use sha2::{Digest, Sha256};
@@ -108,7 +108,7 @@ fn a_release_is_only_installed_with_the_right_sum() {
         let mut command = bench.command(&["node", "refresh", "box"]);
         command.env(
             "ARC_TEST_RELEASES",
-            format!("file://{}", releases.display()),
+            format!("file://{}", common::in_url(&releases)),
         );
         finish(command)
     };
@@ -125,6 +125,19 @@ fn a_release_is_only_installed_with_the_right_sum() {
 
 #[test]
 fn the_login_shell_can_be_another_one() {
+    if cfg!(windows) {
+        for shell in ["powershell", r"C:\Program Files\Git\bin\bash.exe"] {
+            let bench = Bench::with(Setup {
+                daemon: &format!("Shell {shell}"),
+                is_bare: true,
+                ..Setup::default()
+            });
+            let refresh = ["node", "refresh", "box"];
+            bench.arc(&refresh).ok().says("installed");
+            bench.arc(&["run", "-n", "box", "--", "true"]).ok();
+        }
+        return;
+    }
     let shells = ["bash", "zsh", "fish", "dash"].map(|name| {
         let found = Command::new(name).args(["-c", "true"]).output();
         found.is_ok().then(|| common::find(name))

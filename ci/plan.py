@@ -25,11 +25,11 @@ LINUX = [
     {"os": "ubuntu-latest", "target": "x86_64-unknown-linux-musl"},
     {"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-musl"},
 ]
+WINDOWS = [{"os": "windows-latest", "target": "x86_64-pc-windows-msvc"}]
 MORE = {
     "aed": [
         {"os": "ubuntu-latest", "target": "x86_64-unknown-linux-gnu"},
         {"os": "ubuntu-26.04-arm", "target": "aarch64-unknown-linux-gnu"},
-        {"os": "windows-latest", "target": "x86_64-pc-windows-msvc"},
     ]
 }
 
@@ -62,7 +62,7 @@ def main():
     if unknown:
         sys.exit(f"no such tool: {', '.join(unknown)}")
     tools = [tool for tool in USES if tool in wanted or not tested(tool)]
-    jobs = [{"tool": tool, **place} for tool in tools for place in LINUX + MORE.get(tool, [])]
+    jobs = [{"tool": tool, **place} for tool in tools for place in LINUX + WINDOWS + MORE.get(tool, [])]
     print(f"tools={json.dumps(tools)}")
     print(f"jobs={json.dumps(jobs)}")
     print(f"keys={json.dumps({tool: key(tool) for tool in USES})}")

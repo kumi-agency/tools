@@ -6,7 +6,9 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 
 use arc::model::{Envelope, Error, exit};
-use arc::{deploy, forward, remote_env, runner, survival};
+#[cfg(unix)]
+use arc::remote_env;
+use arc::{forward, installed, runner, survival};
 use clap::error::ErrorKind;
 use clap::{Command, FromArgMatches};
 use cli::{Cli, Subcommand};
@@ -14,10 +16,14 @@ use commands::{Context, Response};
 
 fn main() -> ExitCode {
     ash::embed::init();
-    let mut args: Vec<OsString> = std::env::args_os().collect();
-    if let Some(code) = hidden(&args) {
-        return code;
+    let args: Vec<OsString> = std::env::args_os().collect();
+    match hidden(&args) {
+        Some(code) => code,
+        None => call(args),
     }
+}
+
+fn call(mut args: Vec<OsString>) -> ExitCode {
     let mut definition = Cli::definition();
     let given = cli::given_command(&definition, &args);
     let own = &args[..given.map_or(args.len(), |given| given.start)];
@@ -40,11 +46,12 @@ fn hidden(args: &[OsString]) -> Option<ExitCode> {
     let argument = |index: usize| args.get(index).cloned();
     let result = match args.get(1)?.to_str()? {
         forward::COMMAND => return Some(forward::main(args.get(2).and_then(|it| it.to_str()))),
+        #[cfg(unix)]
         remote_env::COMMAND => remote_env::main(argument(2)).map_err(|error| error.to_string()),
         survival::COMMAND => survival::main(argument(2)).map_err(|error| error.to_string()),
-        deploy::INSTALL => {
+        installed::INSTALL => {
             let sum = argument(2).and_then(|sum| sum.into_string().ok());
-            deploy::install_self(sum.as_deref())
+            installed::install_self(sum.as_deref())
         }
         _ => return None,
     };

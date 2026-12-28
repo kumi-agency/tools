@@ -20,7 +20,7 @@ const LINE: &str = "case \"$PWD\" in *t1) echo begins; exec aid hold ../pids 600
 
 #[test]
 fn the_first_failure_ends_the_others() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let targets = targets(&workspace);
     let run = |options: &[&str]| {
         let targets = targets.iter().map(String::as_str);
@@ -75,7 +75,7 @@ fn the_first_failure_ends_the_others() {
 
 #[test]
 fn it_goes_on_in_the_background() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let targets = targets(&workspace);
     let mut args = vec![
         "run",
@@ -102,7 +102,7 @@ fn it_goes_on_in_the_background() {
 
 #[test]
 fn a_command_that_was_stopped_is_no_failure() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let line = "aid hold ../pids 1500 && aid touch done";
     let args = [
         "run",

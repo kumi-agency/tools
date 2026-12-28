@@ -107,8 +107,9 @@ static OWNER: LazyLock<Regex> = LazyLock::new(|| {
 static REPORT: LazyLock<Regex> = LazyLock::new(|| {
     regex(r"There were failing tests\. See the (?:report|results) at: file:(?://)?(?P<url>/\S+)")
 });
-static REPORTS_DIR: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"(?:See|refer to) (?P<dir>/.+?) for the individual test results"));
+static REPORTS_DIR: LazyLock<Regex> = LazyLock::new(|| {
+    regex(r"(?:See|refer to) (?P<dir>(?:/|[A-Za-z]:\\).+?) for the individual test results")
+});
 static SHORT: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^\s+(?P<kind>[\w.$]+) at (?P<place>[^\s:]+:\d+)$"));
 static FULL: LazyLock<Regex> = LazyLock::new(|| regex(r"^\s+(?P<kind>[\w$]+(?:\.[\w$]+)+)(?::|$)"));
@@ -336,7 +337,8 @@ fn has_results(log: &Path) -> io::Result<bool> {
 }
 
 fn results_dir(report: &str) -> PathBuf {
-    let path = Path::new(report);
+    let native = cfg!(windows).then(|| report.trim_start_matches('/').replace('/', "\\"));
+    let path = Path::new(native.as_deref().unwrap_or(report));
     if path.extension().is_none_or(|name| name != "html") {
         return path.to_owned();
     }

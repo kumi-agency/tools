@@ -1,6 +1,5 @@
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
@@ -14,8 +13,7 @@ exec cat "$(dirname "$0")/said/$*"
 "#;
 
 fn program(bench: &Bench, text: &str) {
-    let path = put(&bench.near, "bin/ash", text);
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    common::program(&bench.near.join("bin"), "ash", text);
 }
 
 fn say(bench: &Bench, id: Option<&str>, names: &[(&str, &Path)]) {
@@ -85,7 +83,17 @@ fn a_name_stands_for_a_directory_here() {
     arc(&bench, &script).ok().says("fixed in src");
     let exe = Path::new(env!("CARGO_BIN_EXE_arc"));
     say(&bench, None, &[("build", exe.parent().unwrap())]);
-    let refresh = ["node", "refresh", "box", "--runner-binary", "@build/arc"];
+    let refresh = [
+        "node",
+        "refresh",
+        "box",
+        "--runner-binary",
+        if cfg!(windows) {
+            "@build/arc.exe"
+        } else {
+            "@build/arc"
+        },
+    ];
     arc(&bench, &refresh).ok();
     assert_eq!(fs::read_dir(bench.near.join("work")).unwrap().count(), 0);
 }
@@ -181,7 +189,11 @@ fn another_session_is_never_used_without_a_word() {
         .says("no directory has the name 'web' in session mine, which ARC_SESSION names; there is @api\n")
         .says(&format!("ash uses session here here, where it is {}", web.display()))
         .says("--session here\n")
-        .says(&format!("ash bind web {} --session=mine", web.display()));
+        .says(&format!(
+            "ash bind web {} {}",
+            common::quoted(web.to_str().unwrap()),
+            common::quoted("--session=mine")
+        ));
     push(&["--session", "mine"], "here")
         .failed(125)
         .says("which --session names");
@@ -218,7 +230,10 @@ fn names_come_from_the_real_ash() {
         return;
     };
     let bench = Bench::new();
-    std::os::unix::fs::symlink(program, bench.near.join("bin/ash")).unwrap();
+    let place = bench
+        .near
+        .join(format!("bin/ash{}", env::consts::EXE_SUFFIX));
+    common::link(Path::new(&program), &place);
     let web = bench.near.join("web files");
     put(&web, "a.rs", "a");
     let states = bench.root.join("tmp");
@@ -237,12 +252,14 @@ fn names_come_from_the_real_ash() {
                     None => command.env_remove(name),
                 };
             }
-            command.env_remove("ARC_SESSION").env("TMPDIR", &states);
+            command
+                .env_remove("ARC_SESSION")
+                .env("TMPDIR", &states)
+                .env("TMP", &states);
             finish(command)
         };
-        let ash = bench.near.join("bin/ash");
-        let ash = |dir: &str, args: &[&str]| call(dir, ash.to_str().unwrap(), args);
-        let arc = |dir: &str, args: &[&str]| call(dir, env!("CARGO_BIN_EXE_arc"), args);
+        let ash = |dir: &str, args: &[&str]| call(dir, place.to_str().unwrap(), args);
+        let arc = |dir: &str, args: &[&str]| call(dir, bench.program().to_str().unwrap(), args);
         let to = format!("box:to{sign}");
         ash("", &["bind", "web", "../web files"]).ok();
         arc("deep", &["push", "@web", &to]).ok();

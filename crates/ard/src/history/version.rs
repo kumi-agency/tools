@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 use super::repository::{JjCommit, Repository};
 use crate::diff::jj::fileset;
 use crate::diff::vcs::{Found, failure, normalized, usage};
+use crate::files::with_slashes;
 use crate::model::{Error, ErrorCode};
 use crate::reader::on_one_line;
 use crate::resume::{command_line, operand};
@@ -138,7 +139,7 @@ fn candidates(version: &Version, repository: &Repository) -> Result<Vec<PathBuf>
     if !is_plain {
         return Ok(vec![from_here]);
     }
-    let from_root = normalized(file);
+    let from_root = with_slashes(&normalized(file));
     if from_root == from_here {
         return Ok(vec![from_root]);
     }

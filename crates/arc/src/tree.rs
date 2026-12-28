@@ -1,9 +1,9 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::ffi::{OsStr, OsString};
+use std::collections::HashMap;
+use std::collections::{BTreeSet, HashSet};
+use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::fs::{self, File, Metadata};
-use std::io;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::MetadataExt;
+use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -15,7 +15,8 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde::{Deserialize, Serialize};
 
 use crate::files;
-use crate::model::{Error, ErrorCode, printable, printable_name};
+use crate::model::printable;
+use crate::model::{Error, ErrorCode, printable_name};
 
 pub const BUILT: [&str; 12] = [
     "target",
@@ -81,7 +82,10 @@ pub struct Stamp {
 }
 
 impl Stamp {
-    pub fn of(metadata: &Metadata) -> Self {
+    #[cfg(unix)]
+    pub fn of(_path: &Path, metadata: &Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt;
+
         Self {
             size: metadata.size(),
             modified: metadata.mtime(),
@@ -89,6 +93,24 @@ impl Stamp {
             changed: metadata.ctime(),
             changed_nanos: metadata.ctime_nsec(),
             number: metadata.ino(),
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn of(path: &Path, metadata: &Metadata) -> Self {
+        use crate::windows::since_1970;
+        use std::os::windows::fs::MetadataExt;
+
+        let (changed, number) = crate::windows::change_of(path).unwrap_or_default();
+        let (modified, modified_nanos) = since_1970(metadata.last_write_time());
+        let (changed, changed_nanos) = since_1970(changed);
+        Self {
+            size: metadata.len(),
+            modified,
+            modified_nanos,
+            changed,
+            changed_nanos,
+            number,
         }
     }
 
@@ -105,16 +127,37 @@ pub fn sum_of(path: &Path) -> io::Result<String> {
     Ok(sum.finalize().to_hex().to_string())
 }
 
+#[cfg(unix)]
 pub fn is_executable(metadata: &Metadata) -> bool {
-    metadata.mode() & 0o100 != 0
+    std::os::unix::fs::MetadataExt::mode(metadata) & 0o100 != 0
 }
+
+#[cfg(windows)]
+pub fn is_executable(_metadata: &Metadata) -> bool {
+    false
+}
+
+fn runs_elsewhere(path: &Path) -> bool {
+    const STARTS: [&[u8]; 3] = [b"#!", b"\x7fELF", b"\xcf\xfa\xed\xfe"];
+
+    let mut start = Vec::new();
+    let read = File::open(path).and_then(|file| file.take(4).read_to_end(&mut start));
+    read.is_ok() && STARTS.iter().any(|one| start.starts_with(one))
+}
+
+#[cfg(unix)]
+pub fn portable(path: &Path) -> Text {
+    path.as_os_str().into()
+}
+#[cfg(windows)]
+pub use crate::windows::portable;
 
 pub fn is_inside(path: &Path) -> bool {
     let is_plain = |part: Component| matches!(part, Component::Normal(_));
     !path.as_os_str().is_empty()
         && path.components().all(is_plain)
-        && !path.as_os_str().as_bytes().contains(&0)
-        && !path.as_os_str().as_bytes().ends_with(b"/")
+        && !path.as_os_str().as_encoded_bytes().contains(&0)
+        && !path.as_os_str().as_encoded_bytes().ends_with(b"/")
 }
 
 pub fn leads_inside(path: &Path, target: &Path) -> bool {
@@ -128,6 +171,39 @@ pub fn leads_inside(path: &Path, target: &Path) -> bool {
         }
     }
     !target.as_os_str().is_empty()
+}
+
+#[cfg(any(windows, test))]
+pub fn follow(entries: &[Entry], path: &Path, target: &Path) -> PathBuf {
+    const MOST: usize = 40;
+
+    let links: HashMap<&Path, &Path> = entries
+        .iter()
+        .filter_map(|entry| match &entry.what {
+            What::Link { target } => Some((entry.path.as_path(), target.as_path())),
+            What::File { .. } => None,
+        })
+        .collect();
+    let mut at = path.parent().unwrap_or(Path::new("")).to_owned();
+    let mut left: Vec<Component> = target.components().rev().collect();
+    let mut count = 0;
+    while let Some(part) = left.pop() {
+        match part {
+            Component::ParentDir => drop(at.pop()),
+            Component::Normal(name) => {
+                at.push(name);
+                if count < MOST
+                    && let Some(next) = links.get(&*at)
+                {
+                    count += 1;
+                    at.pop();
+                    left.extend(next.components().rev());
+                }
+            }
+            _ => {}
+        }
+    }
+    at
 }
 
 pub fn shown(path: &Path) -> String {
@@ -257,7 +333,7 @@ fn list_repository(
     for name in names.filter(|name| !name.is_empty()) {
         let is_folder = name.ends_with(b"/");
         let name = name.strip_suffix(b"/").unwrap_or(name);
-        let path = below.join(OsStr::from_bytes(name));
+        let path = below.join(path_from_git(name)?);
         let metadata = root.join(&path).symlink_metadata();
         match metadata {
             Err(_) => {}
@@ -274,6 +350,21 @@ fn list_repository(
         }
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn path_from_git(name: &[u8]) -> Result<PathBuf, Error> {
+    let name: &OsStr = std::os::unix::ffi::OsStrExt::from_bytes(name);
+    Ok(name.into())
+}
+
+#[cfg(windows)]
+fn path_from_git(name: &[u8]) -> Result<PathBuf, Error> {
+    let text = std::str::from_utf8(name).map_err(|_| {
+        let name = printable(&String::from_utf8_lossy(name));
+        Error::new(ErrorCode::Path, format!("the name '{name}' is no text"))
+    })?;
+    Ok(text.split('/').collect())
 }
 
 fn list_walked(
@@ -403,17 +494,17 @@ fn look(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Looked::Gone),
         Err(error) => return Err(failed(error)),
     };
-    let stamp = Stamp::of(&metadata);
+    let stamp = Stamp::of(&whole, &metadata);
     let what = if metadata.is_symlink() {
         What::Link {
-            target: Text(fs::read_link(&whole).map_err(failed)?.into_os_string()),
+            target: portable(&fs::read_link(&whole).map_err(failed)?),
         }
     } else if metadata.is_file() {
         let known = known.get(path.as_os_str());
         let known = known.filter(|(known, _)| *known == stamp);
         What::File {
             size: metadata.len(),
-            is_executable: is_executable(&metadata),
+            is_executable: is_executable(&metadata) || cfg!(windows) && runs_elsewhere(&whole),
             sum: match known {
                 Some((_, sum)) => sum.clone(),
                 None => sum_of(&whole).map_err(failed)?,
@@ -426,7 +517,7 @@ fn look(
         );
         return Ok(Looked::Odd(note));
     };
-    let path = Text(path.as_os_str().to_owned());
+    let path = portable(path);
     Ok(Looked::Entry(Entry { path, what }, stamp))
 }
 
@@ -482,7 +573,7 @@ pub fn check_links(entries: &[Entry]) -> Result<(), Error> {
 pub fn folded(path: &Path) -> OsString {
     match path.to_str() {
         Some(path) => path.to_lowercase().into(),
-        None => OsString::from_vec(path.as_os_str().as_bytes().to_ascii_lowercase()),
+        None => path.as_os_str().to_ascii_lowercase(),
     }
 }
 
@@ -512,5 +603,28 @@ mod tests {
         assert!(!inside("a", "b/../../c/d"));
         assert!(!inside("a", "/etc/passwd"));
         assert!(!inside("a", ""));
+    }
+
+    #[test]
+    fn links_are_followed_to_their_end() {
+        let link = |path: &str, target: &str| Entry {
+            path: path.to_owned().into(),
+            what: What::Link {
+                target: target.to_owned().into(),
+            },
+        };
+        let entries = [
+            link("Headers", "Versions/Current/Headers"),
+            link("Versions/Current", "A"),
+            link("a", "b"),
+            link("b", "a"),
+        ];
+        let end = |path: &str, target: &str| follow(&entries, Path::new(path), Path::new(target));
+        assert_eq!(
+            end("Headers", "Versions/Current/Headers"),
+            Path::new("Versions/A/Headers")
+        );
+        assert_eq!(end("x/y", "../Versions/./A"), Path::new("Versions/A"));
+        end("a", "b");
     }
 }

@@ -94,8 +94,8 @@ numbers, `:` marks errors, and `next:` reads what was left out.
   What was left out of a pipe is gone. This keeps both:
   `COMMAND > out.log 2>&1; echo "exit code $?"; ard read out.log --log`
 - Input is read to its end, so `ard` waits as long as something holds the pipe open. For a
-  command that does not end, use `timeout 60 COMMAND 2>&1 | ard`. On Linux and macOS, `ard`
-  prints what it has read if it is told to stop, though not if it is killed.
+  command that does not end, use `timeout 60 COMMAND 2>&1 | ard`. If `ard` is told to
+  stop, it prints what it has read, though not if it is killed.
 - A pipe cannot be read in parts: `-s`, `-n` and lines are errors there.
 - `ard` alone prints its help unless a pipe or a file is its standard input. `ard -` always
   reads standard input.

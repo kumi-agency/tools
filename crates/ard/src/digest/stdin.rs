@@ -19,7 +19,6 @@ impl Read for Input {
 }
 
 pub fn honour_signal() {
-    #[cfg(unix)]
     sys::honour_signal();
 }
 
@@ -123,27 +122,94 @@ mod sys {
 
 #[cfg(windows)]
 mod sys {
-    use std::io::{self, Read, StdinLock};
+    use std::io::{self, Read, Write};
+    use std::sync::OnceLock;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
+    use std::thread;
+    use std::time::{Duration, Instant};
 
+    use windows_sys::Win32::Foundation::STATUS_CONTROL_C_EXIT;
     use windows_sys::Win32::Storage::FileSystem::{FILE_TYPE_DISK, FILE_TYPE_PIPE, GetFileType};
-    use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE};
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_INPUT_HANDLE, SetConsoleCtrlHandler,
+    };
+
+    const GRACE: Duration = Duration::from_millis(300);
+    const WAIT: Duration = Duration::from_millis(50);
+    const CHUNK: usize = 64 << 10;
+
+    static ASKED_AT: OnceLock<Instant> = OnceLock::new();
+
+    unsafe extern "system" fn note(event: u32) -> i32 {
+        let _ = ASKED_AT.set(Instant::now());
+        if event > 1 {
+            thread::sleep(Duration::from_secs(4));
+        }
+        1
+    }
 
     pub fn is_fed() -> bool {
         let kind = unsafe { GetFileType(GetStdHandle(STD_INPUT_HANDLE)) };
         kind == FILE_TYPE_PIPE || kind == FILE_TYPE_DISK
     }
 
-    pub struct Input(StdinLock<'static>);
+    pub struct Input {
+        pieces: Receiver<io::Result<Vec<u8>>>,
+        piece: Vec<u8>,
+        at: usize,
+    }
 
     impl Input {
         pub fn open() -> Self {
-            Self(io::stdin().lock())
+            unsafe { SetConsoleCtrlHandler(Some(note), 1) };
+            let (to, pieces) = sync_channel(4);
+            thread::spawn(move || {
+                let mut input = io::stdin().lock();
+                loop {
+                    let mut piece = vec![0; CHUNK];
+                    let read = input.read(&mut piece).map(|length| {
+                        piece.truncate(length);
+                        piece
+                    });
+                    let is_last = read.as_ref().is_ok_and(Vec::is_empty);
+                    if to.send(read).is_err() || is_last {
+                        return;
+                    }
+                }
+            });
+            Self {
+                pieces,
+                piece: Vec::new(),
+                at: 0,
+            }
         }
     }
 
     impl Read for Input {
         fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-            self.0.read(buffer)
+            while self.at == self.piece.len() {
+                let left = ASKED_AT.get().map(|at| GRACE.saturating_sub(at.elapsed()));
+                match self.pieces.recv_timeout(left.unwrap_or(WAIT)) {
+                    Ok(piece) => (self.piece, self.at) = (piece?, 0),
+                    Err(RecvTimeoutError::Timeout) if left.is_none() => continue,
+                    Err(RecvTimeoutError::Timeout) => return Err(io::ErrorKind::TimedOut.into()),
+                    Err(RecvTimeoutError::Disconnected) => return Ok(0),
+                }
+                if self.piece.is_empty() {
+                    return Ok(0);
+                }
+            }
+            let length = buffer.len().min(self.piece.len() - self.at);
+            buffer[..length].copy_from_slice(&self.piece[self.at..self.at + length]);
+            self.at += length;
+            Ok(length)
+        }
+    }
+
+    pub fn honour_signal() {
+        if ASKED_AT.get().is_some() {
+            let _ = io::stdout().flush();
+            std::process::exit(STATUS_CONTROL_C_EXIT);
         }
     }
 }

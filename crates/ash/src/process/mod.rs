@@ -12,17 +12,20 @@ use crate::model::exit;
 #[path = "unix.rs"]
 mod sys;
 #[cfg(unix)]
-pub use sys::{Copy, FileId, copy, file_id, folder_id, is_from, unnamed_file};
+pub use sys::{Copy, copy};
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod sys;
+#[cfg(windows)]
+pub use sys::{ask_from_console, spawn_apart};
 
 pub use sys::{
-    Group, STOP_ALL, STOP_SIGNALS, STOP_SOME, Waiter, adopt_orphans, boot, detach_from_terminal,
-    end_group, end_groups, has_mark, is_hung_up, is_named_pipe, is_plain_script, is_running,
-    is_same_file, keep_streams_private, kill, marked, members, null_device, own_program,
-    own_streams, pipe, private_file, signal, signal_name, stderr_as_stdin, stop_watching, to_end,
-    was_broken_pipe, watch_signals,
+    FileId, Group, Output, STOP_ALL, STOP_SIGNALS, STOP_SOME, Waiter, adopt_orphans, boot,
+    detach_from_terminal, end_group, end_groups, file_id, folder_id, has_mark, is_from, is_going,
+    is_hung_up, is_named_pipe, is_plain_script, is_running, is_same_file, keep_streams_private,
+    kill, marked, members, null_device, own_program, own_streams, patiently, pipe, private_file,
+    signal, signal_name, stderr_as_stdin, stop_watching, to_end, unnamed_file, was_broken_pipe,
+    watch_signals,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +48,9 @@ impl Identity {
 pub const MARK: &str = "ASH_RUN";
 
 pub const WITNESS: &str = "ASH_STARTED";
+
+#[cfg(windows)]
+pub const ASK: &str = "__ask";
 
 pub fn mark_of(folder: FileId, run: u64) -> String {
     let (device, number, created) = folder;

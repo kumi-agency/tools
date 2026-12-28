@@ -1,20 +1,19 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
 
-use common::{Bench, put};
+use common::{Bench, executable, is_executable, put, symlink};
 
 #[test]
 fn a_file_is_pulled() {
     let bench = Bench::new();
     let app = bench.put("api/target/app", "one");
-    fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).unwrap();
+    executable(&app);
     let pull = |rest: &[&str]| bench.arc(&[&["pull", "box:api/target/app"], rest].concat());
     pull(&["app"]).ok().says("/near/app (3 B)");
     let near = bench.near.join("app");
     assert_eq!(fs::read(&near).unwrap(), b"one");
-    assert_eq!(near.metadata().unwrap().permissions().mode() & 0o111, 0o111);
+    assert!(is_executable(&near));
     fs::write(&app, "two").unwrap();
     pull(&["app"]).ok();
     assert_eq!(fs::read(&near).unwrap(), b"two");

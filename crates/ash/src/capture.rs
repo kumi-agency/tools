@@ -246,8 +246,8 @@ impl Log {
         let line = self.line + u64::from(self.is_in_line);
         let numbers: FirstLines = vec![(id(&self.file)?, self.first_line), (id(&file)?, line)];
         replace(&first_lines(&self.path), &serde_json::to_vec(&numbers)?)?;
-        std::fs::rename(&self.path, older_log(&self.path))?;
-        std::fs::rename(&path, &self.path)?;
+        process::patiently(|| std::fs::rename(&self.path, older_log(&self.path)))?;
+        process::patiently(|| std::fs::rename(&path, &self.path))?;
         self.file = file;
         self.line = line;
         self.first_line = line;
@@ -315,6 +315,16 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
+
+    fn delete(folder: &Path) {
+        for _ in 0..100 {
+            if std::fs::remove_dir_all(folder).is_ok() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("{}", folder.display());
+    }
 
     fn folder(name: &str) -> PathBuf {
         let folder =
@@ -469,7 +479,8 @@ mod tests {
         let parts = open_log(&log).unwrap();
         let firsts: Vec<u64> = parts.iter().map(|(_, first)| *first).collect();
         assert_eq!(firsts, [4, 5]);
-        std::fs::remove_dir_all(folder).unwrap();
+        drop(parts);
+        delete(&folder);
     }
 
     #[test]
@@ -498,6 +509,7 @@ mod tests {
                 }
             }
         }
-        std::fs::remove_dir_all(folder).unwrap();
+        drop(log);
+        delete(&folder);
     }
 }

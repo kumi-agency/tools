@@ -1,5 +1,6 @@
 mod common;
 
+use std::env::consts::EXE_SUFFIX;
 use std::fmt::Write;
 use std::fs;
 use std::time::Duration;
@@ -106,7 +107,7 @@ fn a_report_says_what_is_new_and_what_is_gone() {
     let output = fail(&workspace, &[], &cargo_test(&now, 2));
     let (head, rest) = output.out.split_once('\n').unwrap();
     assert!(
-        head.contains("] #2 /") && head.contains(" exit=101 ("),
+        head.contains("] #2 ") && head.contains(" exit=101 ("),
         "{head}"
     );
     let lines = cargo_test(&now, 2).lines().count();
@@ -570,14 +571,15 @@ fn a_command_runs_again_where_and_how_it_did() {
 fn all_targets_of_the_last_call_run_again() {
     let workspace = Workspace::new();
     let check = check(&workspace);
+    let shown = common::quoted(&check);
     workspace.aid(&["out", "x"]);
     workspace.run(&["run", "-C", "a", "-C", "b", "--", &check, "pwd"]);
     let output = workspace.run(&["again"]);
     for text in [
         "\n[b] #5 ",
         "[a] #4 ",
-        &format!("again #2: {check} pwd"),
-        &format!("again #3: {check} pwd"),
+        &format!("again #2: {shown} pwd"),
+        &format!("again #3: {shown} pwd"),
         "2 targets: 2 ok",
     ] {
         assert!(output.out.contains(text), "{text}: {}", output.out);
@@ -606,10 +608,15 @@ fn a_name_that_was_bound_anew_is_an_error() {
     let (a, b) = (workspace.path("a"), workspace.path("b"));
     let expected = format!(
         "[ash] nothing was run: #2 ran in {} as 'api', which now stands for {}\nto run it there: \
-         ash run -C {} 'aid env X'\n",
+         ash {}\n",
         a.display(),
         b.display(),
-        a.display()
+        ash::text::command_line(&[
+            "run".as_ref(),
+            "-C".as_ref(),
+            a.as_os_str(),
+            "aid env X".as_ref()
+        ])
     );
     assert_eq!(output.error, expected);
     workspace.run(&["unbind", "api"]);
@@ -738,9 +745,10 @@ fn a_run_of_another_workspace_is_not_repeated() {
         command.current_dir(workspace.path(dir));
         common::finish(command, "")
     };
+    let shown = common::quoted(&check);
     let repeats = |dir: &str, run: u64, what: &str| {
         let output = ash(dir, &["again"]);
-        let expected = format!("[ash] again #{run}: {check} out {what}\n");
+        let expected = format!("[ash] again #{run}: {shown} out {what}\n");
         assert!(output.out.contains(&expected), "{expected}{output:?}");
         assert!(output.out.contains(&format!("\n{what}\n")), "{output:?}");
     };
@@ -771,15 +779,15 @@ fn a_run_of_another_workspace_is_not_repeated() {
     for text in [
         "ran in 3 workspaces, ".to_owned(),
         format!(
-            "\nash again 7  # as #7 {check} out over-there in {}\n",
+            "\nash again 7  # as #7 {shown} out over-there in {}\n",
             dir("c")
         ),
         format!(
-            "\nash again 6  # as #6 {check} out over-there in {}\n",
+            "\nash again 6  # as #6 {shown} out over-there in {}\n",
             dir("b")
         ),
         format!(
-            "\nash again 5  # as #5 {check} out from-a in {}\n",
+            "\nash again 5  # as #5 {shown} out from-a in {}\n",
             dir("a")
         ),
     ] {
@@ -794,7 +802,7 @@ fn a_run_of_another_workspace_is_not_repeated() {
             dir("a/inner")
         ),
         "\ncalled from elsewhere:\n".to_owned(),
-        format!("#8 {check} out from-b in {}\n", dir("b")),
+        format!("#8 {shown} out from-b in {}\n", dir("b")),
     ] {
         assert!(output.error.contains(&text), "{text}: {}", output.error);
     }
@@ -887,6 +895,7 @@ fn again_does_not_guess_between_names() {
     fs::write(workspace.path("a/code"), "a 2\n").unwrap();
     let output = ash(&["again"]);
     let dir = |name: &str| workspace.path(name).display().to_string();
+    let check = common::quoted(&check);
     let expected = format!(
         "[ash] nothing was run: builds or tests ran in 2 workspaces, and nothing says which one \
          is meant\nto repeat the latest of one:\nash @b again  # as #3 {check} print code in {}\n\
@@ -972,7 +981,11 @@ fn again_with_a_name_stays_there() {
     for args in [["@all", "again"], ["@a/sub", "again"]] {
         assert!(error(&args).contains("ash @api again"), "{args:?}");
     }
-    fs::copy(env!("CARGO_BIN_EXE_aid"), workspace.path("a/again")).unwrap();
+    fs::copy(
+        env!("CARGO_BIN_EXE_aid"),
+        workspace.path(&format!("a/again{EXE_SUFFIX}")),
+    )
+    .unwrap();
     assert_eq!(run(&["@a", "--", "./again", "out", "x"]).body(), "x\n");
     assert_eq!(run(&["@a", "--", "again"]).exit, 127);
     assert_eq!(run(&["run", "-s", "a", "again"]).exit, 127);

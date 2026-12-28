@@ -51,7 +51,7 @@ return [
 
 #[test]
 fn a_file_is_read_at_each_start_and_never_kept() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     workspace.put("vars", "TOKEN='first-secret'\n");
     let test = "test \"$TOKEN\" = ";
     let run = |args: &[&str], secret: &str| {
@@ -158,10 +158,10 @@ fn values_from_a_file_are_hidden() {
     let output = run(&[
         &["run"],
         &file[..],
-        &["--shell", "echo tok-4711-abcdef; exit 1"],
+        &["--shell", "echo tok-4711-abcdef&& exit 1"],
     ]
     .concat());
-    assert_eq!(output.body(), "***\n");
+    assert_eq!(output.body().trim_end(), "***");
 
     run(&["use", "a", "--env-file", "vars"]);
     run(&["bind", "b", "b", "--env-file", "vars"]);
@@ -294,10 +294,16 @@ fn a_directory_on_path_is_a_value_too() {
     let workspace = Workspace::new();
     let folder = workspace.path("a");
     workspace.put("a/tool", "no program");
-    workspace.put("vars", format!("PATH={}\n", folder.display()));
+    workspace.put("vars", format!("PATH='{}'\n", folder.display()));
     let output = workspace.run(&["run", "--env-file", "vars", "--", "tool"]);
-    assert_eq!(output.exit, 126, "{output:?}");
-    let expected = "[ash] cannot run tool: what is found on PATH is not executable\n";
+    let (exit, expected) = match cfg!(windows) {
+        true => (127, "[ash] command not found: tool\n"),
+        false => (
+            126,
+            "[ash] cannot run tool: what is found on PATH is not executable\n",
+        ),
+    };
+    assert_eq!(output.exit, exit, "{output:?}");
     assert!(output.out.contains(expected), "{}", output.out);
 }
 

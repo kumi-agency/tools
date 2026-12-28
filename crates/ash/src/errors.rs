@@ -233,7 +233,7 @@ impl Finder<'_> {
         if let Some(found) = FRAME.captures(line) {
             self.frame = Some(self.exists(&found, false));
         }
-        if line.starts_with('/') && Path::new(line).is_file() {
+        if Path::new(line).is_absolute() && Path::new(line).is_file() {
             self.heading = Some(line.to_owned());
         } else if line.is_empty() {
             self.heading = None;

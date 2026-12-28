@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 mod common;
 
 use std::fs;
@@ -46,6 +44,8 @@ fn printed(task: &str, tests: &[Test]) -> String {
 }
 
 fn summary(task: &str, build: &str) -> String {
+    let start = if cfg!(windows) { "/" } else { "" };
+    let build = format!("{start}{}", build.replace('\\', "/"));
     format!(
         "* What went wrong:\nExecution failed for task '{task}'.\n> There were failing tests. See \
          the report at: file://{build}/reports/tests/test/index.html\n\n"
@@ -56,7 +56,7 @@ struct Project(Workspace);
 
 impl Project {
     fn new() -> Self {
-        Self(Workspace::new())
+        Self(Workspace::posix())
     }
 
     fn build(&self, module: &str) -> String {
@@ -406,19 +406,18 @@ fn a_build_in_another_directory() {
     fs::create_dir_all(dir.join("build/test-results/test")).unwrap();
     let script = project.script("a", &TWO);
     let log = project.0.text("a.log").replace("> Task :a:test FAILED", "");
-    let url = dir
-        .to_str()
-        .unwrap()
+    let slashes = |text: &str| text.replace('\\', "/");
+    let url = slashes(dir.to_str().unwrap())
         .replace(' ', "%20")
         .replace('é', "%C3%A9");
-    let log = log.replace(&project.build("a"), &format!("{url}/build"));
+    let log = log.replace(&slashes(&project.build("a")), &format!("{url}/build"));
     project.0.put("a.log", log);
     let to = "'with space/é/build/test-results/test/TEST-com.x.UnitTest.xml'";
     project.0.put(
         "wrapper.sh",
         format!("cd c/.. && cp a.xml {to} && cat a.log && exit 1\n"),
     );
-    let output = project.0.run(&["run", "--", "sh", "wrapper.sh"]);
+    let output = project.0.run(&["run", "--shell", "sh wrapper.sh"]);
     assert!(!script.is_empty() && output.exit == 1);
     assert!(
         output.out.contains("[ash: result file] amount differs"),

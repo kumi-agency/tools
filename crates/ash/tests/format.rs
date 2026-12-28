@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -38,6 +36,9 @@ fn whole() -> Value {
 #[test]
 fn a_record_is_written_as_it_was_read() {
     for old in samples().into_iter().chain([whole()]) {
+        if cfg!(windows) && old.to_string().contains("[97,255") {
+            continue;
+        }
         let record: Record = serde_json::from_value(old.clone()).unwrap();
         assert_eq!(serde_json::to_value(&record).unwrap(), old);
     }
@@ -245,6 +246,9 @@ fn an_older_supervisor_can_be_found_and_asked_to_end() {
     assert_eq!(process::MARK, "ASH_RUN");
     let folder = (0xfe00, 0xc2008, 0x18f4_bc61_3e35_68c5);
     assert_eq!(process::mark_of(folder, 6), "fe00.c2008.18f4bc613e3568c5:6");
-    assert_eq!(process::STOP_ALL, libc::SIGTERM);
-    assert_eq!(process::STOP_SOME, libc::SIGUSR1);
+    #[cfg(unix)]
+    assert_eq!(
+        [process::STOP_ALL, process::STOP_SOME],
+        [libc::SIGTERM, libc::SIGUSR1]
+    );
 }

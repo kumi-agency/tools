@@ -48,7 +48,7 @@ fn commands_wait_for_their_turn() {
     let workspace = Workspace::new();
     let code = r"
 const runs = Array.from({ length: 10 }, (_, n) =>
-  ash.run(`aid note times start && aid sleep 300 && aid note times end`));
+  ash.run(`aid note times start && aid sleep 600 && aid note times end`));
 return (await Promise.all(runs)).map(r => r.code);
 ";
     for (options, limit) in [(&[][..], 4), (&["-j", "2"], 2)] {
@@ -117,7 +117,7 @@ return [slow.code, slow.status, fast.code];
 
 #[test]
 fn what_a_command_does_is_a_value_and_no_exception() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let code = r"
 const fields = ({ code, status, stdout, stderr, truncated, jobId }) =>
   ({ code, status, stdout, stderr, truncated, jobId });
@@ -136,7 +136,7 @@ return [
         },
         127,
         ["command not found: no-such-program"],
-        "SIGKILL",
+        cfg!(unix).then_some("SIGKILL"),
     ]);
     assert_eq!(returned(&output), expected);
     let log = String::from_utf8(workspace.log(1)).unwrap();
@@ -153,7 +153,7 @@ return [
 
 #[test]
 fn the_form_of_a_command_decides_how_it_is_read() {
-    let workspace = Workspace::new();
+    let workspace = Workspace::posix();
     let code = r"
 const out = async (command, options) => (await ash.run(command, options)).stdout;
 return [
@@ -425,28 +425,23 @@ ash.run(['aid', 'hold', 'queued', '60000']);
 
 #[test]
 fn nothing_is_left_if_ash_is_told_to_stop_or_is_killed() {
-    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGKILL] {
+    for signal in [common::TERMINATE, common::INTERRUPT, common::KILL] {
         let workspace = Workspace::new();
         let code = "
 console.log('a');
 await ash.start('srv', ['aid', 'hold', 'pids', '60000']);
 await ash.run(['aid', 'hold', 'pids', '60000']);";
         let mut command = workspace.command(&["eval", code]);
-        unsafe {
-            std::os::unix::process::CommandExt::pre_exec(&mut command, || {
-                libc::signal(libc::SIGINT, libc::SIG_DFL);
-                Ok(())
-            });
-        }
+        common::alone(&mut command);
         command
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
         let child = command.spawn().unwrap();
         let processes = workspace.noted("pids", 2);
-        unsafe { libc::kill(child.id() as i32, signal) };
+        common::send(child.id(), signal);
         let output = child.wait_with_output().unwrap();
         assert!(all_gone(&processes, Duration::from_secs(5)), "{signal}");
-        if signal != libc::SIGKILL {
+        if signal != common::KILL {
             assert_eq!(output.status.code(), Some(128 + signal));
             assert_eq!(String::from_utf8_lossy(&output.stdout), "a\n");
             let error = String::from_utf8_lossy(&output.stderr);
@@ -720,12 +715,12 @@ fn a_command_reads_the_input_that_it_is_given() {
     let workspace = Workspace::new();
     let code = "
 const input = 'secret-input 0123456789\\n'.repeat(10 * 1024 * 1024 / 24);
-const all = await ash.run(['cat'], { input });
-const count = await ash.run('cat | wc -c', { input });
-const both = await ash.run('head -n 1 && cat', { input: 'a\\nb\\n' });
+const all = await ash.run(['aid', 'cat'], { input });
+const count = await ash.run('aid cat | aid count', { input });
+const both = await ash.run('aid head && aid cat', { input: 'a\\nb\\n' });
 const none = await ash.run(['aid', 'fail', '3'], { input });
-const empty = await ash.run(['cat'], { input: '' });
-await ash.start('reader', 'cat && aid sleep 1000', { input: 'for a job' });
+const empty = await ash.run(['aid', 'cat'], { input: '' });
+await ash.start('reader', 'aid cat && aid sleep 1000', { input: 'for a job' });
 const read = await ash.wait('reader');
 return [
   input.endsWith(all.stdout.slice(-1000)), all.truncated, Number(count.stdout) === input.length,
@@ -763,7 +758,7 @@ fn errors_are_those_of_ard() {
     let lines = (0..70).map(|n| format!("line {n}\nerror: number {n}\n"));
     workspace.put("log", lines.collect::<String>());
     let code = "
-const { errors, moreErrors } = await ash.run('cat log && aid fail 1');
+const { errors, moreErrors } = await ash.run('aid cat < log && aid fail 1');
 const good = await ash.run(['aid', 'out', 'fine']);
 return [errors.length, moreErrors, errors[1], good.errors];
 ";
@@ -818,7 +813,7 @@ fn every_failed_test_is_in_the_result() {
         log + "\nfailures:\n    tests::t0\n\ntest result: FAILED.\n",
     );
     let code = "
-const { errors, moreErrors, failedTests } = await ash.run('cat log && aid fail 1');
+const { errors, moreErrors, failedTests } = await ash.run('aid cat < log && aid fail 1');
 const good = await ash.run(['aid', 'out', 'fine']);
 return [errors.length, moreErrors > 0, failedTests.length, failedTests[69], good.failedTests];
 ";

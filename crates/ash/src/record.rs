@@ -46,7 +46,8 @@ impl Record {
 
     pub fn load(path: &Path) -> Option<Self> {
         let read = || -> Option<Self> {
-            let record: Self = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+            let record: Self =
+                serde_json::from_slice(&process::patiently(|| fs::read(path)).ok()?).ok()?;
             (record.schema <= FORMAT).then(|| record.without_strangers())
         };
         let is_open = |record: &Self| record.outcome.status.is_open();

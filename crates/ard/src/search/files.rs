@@ -5,11 +5,12 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use super::page::{label, with_slashes};
+use super::page::label;
 use super::tally::{Found, Tally};
 use super::{Query, after_saving, scan};
 use crate::config::{Config, Overrides};
 use crate::encoding::TextEncoding;
+use crate::files::with_slashes;
 use crate::model::{Envelope, Error, ErrorCode};
 use crate::reader::{line_range, plural, truncation_note};
 use crate::resume::{command_line, json_args};

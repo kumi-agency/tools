@@ -7,7 +7,7 @@ import sys
 import tokenize
 
 SAMPLES = "crates/ard/tests/samples/"
-HASH = (".sh", ".toml", ".yml", ".gitattributes", ".gitignore")
+HASH = (".sh", ".ps1", ".toml", ".yml", ".gitattributes", ".gitignore")
 KEPT = ("#!", "#cloud-config", "# Created by 'ard shims'.")
 
 

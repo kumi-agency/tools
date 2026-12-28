@@ -1,9 +1,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -13,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::files;
 use crate::model::{Error, ErrorCode};
 use crate::proto::{Lost, Receiver, Sender};
-use crate::tree::{self, Entry, Stamp, What, folded, is_inside, some};
+use crate::tree::{self, Entry, Stamp, What, folded, is_inside, portable, some};
 
 const PIECE: usize = 256 << 10;
 const LEVEL: i32 = 3;
@@ -102,7 +100,9 @@ fn lists() -> Result<PathBuf, Error> {
 }
 
 fn list_of(root: &Path) -> Result<PathBuf, Error> {
-    let sum = blake3::hash(root.as_os_str().as_bytes()).to_hex();
+    #[cfg(windows)]
+    let root = &crate::windows::without_prefix(root);
+    let sum = blake3::hash(root.as_os_str().as_encoded_bytes()).to_hex();
     Ok(lists()?.join(format!("{}.json", &sum[..32])))
 }
 
@@ -117,11 +117,15 @@ pub fn root_of(file: &Path) -> Result<PathBuf, Error> {
 }
 
 pub fn real_path(path: &Path) -> Result<PathBuf, Error> {
-    let mut missing = Vec::new();
+    let mut missing: Vec<OsString> = Vec::new();
     let mut there = path;
     loop {
-        match there.canonicalize() {
+        match files::canonical(there) {
             Ok(real) => {
+                #[cfg(windows)]
+                for name in &missing {
+                    crate::windows::check_name(name)?;
+                }
                 let missing = missing.iter().rev();
                 return Ok(missing.fold(real, |path, name| path.join(name)));
             }
@@ -225,12 +229,12 @@ impl Destination {
             }
             Err(error) => return Err(error),
         };
-        let stamp = Stamp::of(&metadata);
         if metadata.is_dir() {
             return Ok(Now::Folder);
         }
+        let stamp = Stamp::of(&whole, &metadata);
         if metadata.is_symlink() {
-            let target = Text(fs::read_link(&whole)?.into_os_string());
+            let target = portable(&fs::read_link(&whole)?);
             return Ok(Now::There(What::Link { target }, stamp));
         }
         if !metadata.is_file() {
@@ -250,6 +254,8 @@ impl Destination {
     }
 
     pub fn plan(&self, entries: Vec<Entry>, gone: Vec<Text>) -> Result<Plan, Error> {
+        #[cfg(windows)]
+        check_names(&entries)?;
         let odd = |entry: &&Entry| !is_inside(entry.path.as_path());
         if let Some(odd) = entries.iter().find(odd) {
             let path = tree::shown(odd.path.as_path());
@@ -277,16 +283,31 @@ impl Destination {
         let is_folded = self.is_folded();
         let mut names: HashMap<OsString, &Path> = HashMap::new();
         if is_folded {
+            let same = |one: &Path, other: &Path| {
+                let message = format!(
+                    "the system there does not tell {} from {}, so only one of them could be there",
+                    tree::shown(one),
+                    tree::shown(other)
+                );
+                Err(Error::new(ErrorCode::Path, message))
+            };
+            let mut folders: HashMap<OsString, &Path> = HashMap::new();
             for entry in &entries {
                 let path = entry.path.as_path();
                 if let Some(other) = names.insert(folded(path), path) {
-                    let message = format!(
-                        "the system there does not tell {} from {}, so only one of them could be \
-                         there",
-                        tree::shown(other),
-                        tree::shown(path)
-                    );
-                    return Err(Error::new(ErrorCode::Path, message));
+                    return same(other, path);
+                }
+                for folder in path.ancestors().skip(1) {
+                    match folders.insert(folded(folder), folder) {
+                        Some(other) if other == folder => break,
+                        Some(other) if cfg!(windows) => return same(other, folder),
+                        _ => {}
+                    }
+                }
+            }
+            for (name, path) in &names {
+                if let Some(folder) = folders.get(name) {
+                    return same(path, folder);
                 }
             }
         }
@@ -330,8 +351,10 @@ impl Destination {
             };
             match &now {
                 Now::Missing => plan.wanted.push(index as u32),
-                Now::There(what, _) if what.is_same(&entry.what) => {
-                    match *what == entry.what {
+                Now::There(what, _)
+                    if what.is_same(&entry.what) && self.is_right_kind(&entries, entry) =>
+                {
+                    match *what == entry.what || cfg!(windows) {
                         true => plan.unchanged += 1,
                         false => plan.modes.push(index),
                     }
@@ -382,8 +405,7 @@ impl Destination {
                 break;
             };
             if metadata.is_symlink() {
-                let is_inside = whole
-                    .canonicalize()
+                let is_inside = files::canonical(&whole)
                     .is_ok_and(|real| real.starts_with(&self.root) && real.is_dir());
                 if !is_inside {
                     let message = format!(
@@ -406,7 +428,15 @@ impl Destination {
         Ok(inside.iter().all(|path| goes.contains(&folder.join(path))))
     }
 
+    #[cfg(windows)]
     fn is_folded(&self) -> bool {
+        true
+    }
+
+    #[cfg(unix)]
+    fn is_folded(&self) -> bool {
+        use std::os::unix::fs::MetadataExt;
+
         let there = self.root.ancestors().find(|dir| dir.exists());
         let Some(there) = there else { return false };
         for dir in there.ancestors() {
@@ -462,6 +492,8 @@ impl Destination {
         }
         received?;
         self.check_again(plan)?;
+        #[cfg(windows)]
+        self.check_free(plan)?;
 
         let pending = plan.wanted.iter().map(|index| *index as usize);
         self.written.pending = pending.map(|index| plan.entries[index].clone()).collect();
@@ -475,7 +507,7 @@ impl Destination {
         let mut emptied: BTreeSet<PathBuf> = BTreeSet::new();
         for path in &plan.delete {
             let path = path.as_path();
-            match fs::remove_file(self.root.join(path)) {
+            match remove_file(&self.root.join(path)) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => {
                     return Err(failed(path, error));
                 }
@@ -486,7 +518,7 @@ impl Destination {
             emptied.extend(folders.map(Path::to_owned));
         }
         for (old, new) in &plan.renames {
-            let renamed = fs::rename(self.root.join(old), self.root.join(new));
+            let renamed = files::rename(&self.root.join(old), &self.root.join(new));
             renamed.map_err(|error| failed(new, error))?;
         }
         for folder in emptied.iter().rev() {
@@ -501,7 +533,9 @@ impl Destination {
                 if let Some(folder) = whole.parent() {
                     fs::create_dir_all(folder)?;
                 }
-                if let Ok(file) = File::open(&staged)
+                let mut options = fs::OpenOptions::new();
+                let options = options.read(true).write(cfg!(windows));
+                if let Ok(file) = options.open(&staged)
                     && !staged.is_symlink()
                 {
                     file.set_modified(SystemTime::now())?;
@@ -513,17 +547,20 @@ impl Destination {
             };
             put().map_err(|error| failed(path, error))?;
         }
+        #[cfg(unix)]
         for index in &plan.modes {
+            use std::os::unix::fs::PermissionsExt;
+
             let entry = &plan.entries[*index];
             if let What::File { is_executable, .. } = entry.what {
                 let whole = self.root.join(entry.path.as_path());
                 let changed = whole.metadata().and_then(|metadata| {
-                    let mode = metadata.mode();
+                    let mode = metadata.permissions().mode();
                     let mode = match is_executable {
                         true => mode | ((mode & 0o444) >> 2),
                         false => mode & !0o111,
                     };
-                    fs::set_permissions(&whole, Permissions::from_mode(mode))
+                    fs::set_permissions(&whole, fs::Permissions::from_mode(mode))
                 });
                 changed.map_err(|error| failed(entry.path.as_path(), error))?;
             }
@@ -537,7 +574,8 @@ impl Destination {
             let entry = &plan.entries[*index as usize];
             let staged = stage.0.join(index.to_string());
             let received = match &entry.what {
-                What::Link { target } => std::os::unix::fs::symlink(target.as_path(), &staged)
+                What::Link { target } => self
+                    .link(plan, entry.path.as_path(), target.as_path(), &staged)
                     .map(|()| true)
                     .map_err(Failure::Write),
                 What::File {
@@ -570,12 +608,76 @@ impl Destination {
         Err(Error::new(ErrorCode::Changed, message))
     }
 
+    #[cfg(unix)]
+    fn link(&self, _: &Plan, _path: &Path, target: &Path, staged: &Path) -> io::Result<()> {
+        std::os::unix::fs::symlink(target, staged)
+    }
+
+    #[cfg(windows)]
+    fn link(&self, plan: &Plan, path: &Path, target: &Path, staged: &Path) -> io::Result<()> {
+        let is_directory = self.leads_to_directory(&plan.entries, path, target);
+        crate::windows::symlink(target, is_directory, staged)
+    }
+
+    #[cfg(windows)]
+    fn is_right_kind(&self, entries: &[Entry], entry: &Entry) -> bool {
+        use std::os::windows::fs::FileTypeExt;
+
+        let What::Link { target } = &entry.what else {
+            return true;
+        };
+        let path = entry.path.as_path();
+        let now = self.root.join(path).symlink_metadata();
+        now.is_ok_and(|now| {
+            now.file_type().is_symlink_dir()
+                == self.leads_to_directory(entries, path, target.as_path())
+        })
+    }
+
+    #[cfg(unix)]
+    fn is_right_kind(&self, _: &[Entry], _: &Entry) -> bool {
+        true
+    }
+
+    #[cfg(windows)]
+    fn leads_to_directory(&self, entries: &[Entry], path: &Path, target: &Path) -> bool {
+        let end = tree::follow(entries, path, target);
+        let is_below = |entry: &Entry| {
+            let rest = entry.path.as_path().strip_prefix(&end);
+            rest.is_ok_and(|rest| !rest.as_os_str().is_empty())
+        };
+        entries.iter().any(is_below) || self.root.join(&end).is_dir()
+    }
+
+    #[cfg(windows)]
+    fn check_free(&self, plan: &Plan) -> Result<(), Error> {
+        let replaced = plan.before.iter().filter_map(|(index, now)| {
+            let is_file = matches!(now, Now::There(..));
+            is_file.then(|| plan.entries[*index].path.as_path())
+        });
+        let deleted = plan.delete.iter().map(Text::as_path);
+        let renamed = plan.renames.iter().map(|(old, _)| old.as_path());
+        let mut used: Vec<&Path> = replaced.chain(deleted).chain(renamed).collect();
+        used.sort_unstable();
+        used.dedup();
+        crate::windows::keep_busy(&mut used, |path| self.root.join(path));
+        if used.is_empty() {
+            return Ok(());
+        }
+        let message = format!(
+            "nothing was written, because these files are in use there, such as by a program that \
+             runs, or cannot be changed:{}",
+            some(used.into_iter())
+        );
+        Err(Error::new(ErrorCode::Conflict, message))
+    }
+
     fn check_again(&self, plan: &Plan) -> Result<(), Error> {
         let has_changed = |(index, before): (&usize, &Now)| {
             let path = self.root.join(plan.entries[*index].path.as_path());
-            let stamp = path.symlink_metadata().ok();
-            let is_same = match (before, stamp) {
-                (Now::There(_, before), Some(now)) => *before == Stamp::of(&now),
+            let now = path.symlink_metadata().ok();
+            let is_same = match (before, now) {
+                (Now::There(_, before), Some(now)) => *before == Stamp::of(&path, &now),
                 (Now::Missing, None) | (Now::Folder, Some(_)) => true,
                 (Now::Missing, Some(_)) => plan.delete.iter().any(|gone| {
                     plan.entries[*index]
@@ -589,8 +691,9 @@ impl Destination {
         };
         let mut changed: Vec<&Path> = plan.before.iter().filter_map(has_changed).collect();
         let doomed = plan.doomed.iter().filter(|(path, before)| {
-            let now = self.root.join(path).symlink_metadata();
-            now.is_ok_and(|now| Stamp::of(&now) != *before)
+            let path = self.root.join(path);
+            let now = path.symlink_metadata();
+            now.is_ok_and(|now| Stamp::of(&path, &now) != *before)
         });
         changed.extend(doomed.map(|(path, _)| path.as_path()));
         if changed.is_empty() {
@@ -613,7 +716,10 @@ impl Destination {
             let path = self.root.join(entry.path.as_path());
             Mine {
                 entry: entry.clone(),
-                stamp: path.symlink_metadata().ok().map(|now| Stamp::of(&now)),
+                stamp: path
+                    .symlink_metadata()
+                    .ok()
+                    .map(|now| Stamp::of(&path, &now)),
                 source: source.clone().filter(|_| keeps_others),
             }
         };
@@ -727,6 +833,53 @@ fn remove_empty(folder: &Path) -> io::Result<()> {
     fs::remove_dir(folder)
 }
 
+#[cfg(unix)]
+fn remove_file(path: &Path) -> io::Result<()> {
+    fs::remove_file(path)
+}
+#[cfg(windows)]
+use crate::windows::remove_file;
+
+#[cfg(windows)]
+fn check_names(entries: &[Entry]) -> Result<(), Error> {
+    let problem = |entry: &Entry| match entry.path.0.to_str() {
+        Some(path) => path
+            .split('/')
+            .find_map(|part| crate::windows::problem_of(part.as_ref())),
+        None => Some("is no text"),
+    };
+    let odd = |entry: &&Entry| problem(entry).is_some();
+    let odd: Vec<&Entry> = entries.iter().filter(odd).collect();
+    let Some(first) = odd.first() else {
+        return Ok(());
+    };
+    let message = format!(
+        "nothing was written, because Windows cannot have files with these names:{}\nthe first one \
+         {}\nto leave them out: --exclude PATTERN",
+        some(odd.iter().map(|entry| entry.path.as_path())),
+        problem(first).unwrap_or_default(),
+    );
+    Err(Error::new(ErrorCode::Path, message))
+}
+
+#[cfg(windows)]
+fn put(staged: &Path, whole: &Path) -> io::Result<()> {
+    if whole.is_symlink() {
+        remove_file(whole)?;
+    }
+    match files::rename(staged, whole) {
+        Err(error) if error.kind() == io::ErrorKind::CrossesDevices && !staged.is_symlink() => {
+            let name = whole.file_name().unwrap_or_default().to_string_lossy();
+            let beside = whole.with_file_name(format!(".{name}.{}", files::unique()));
+            let copied = fs::copy(staged, &beside).map(drop);
+            let result = copied.and_then(|()| files::rename(&beside, whole));
+            result.inspect_err(|_| drop(fs::remove_file(&beside)))
+        }
+        result => result,
+    }
+}
+
+#[cfg(unix)]
 fn put(staged: &Path, whole: &Path) -> io::Result<()> {
     match fs::rename(staged, whole) {
         Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {
@@ -749,9 +902,16 @@ enum Failure {
 }
 
 fn receive_file(from: &mut impl Read, to: &Path, is_executable: bool) -> Result<String, Failure> {
-    let mode = if is_executable { 0o777 } else { 0o666 };
     let mut options = fs::OpenOptions::new();
-    let file = options.write(true).create_new(true).mode(mode).open(to);
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        let mode = if is_executable { 0o777 } else { 0o666 };
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, mode);
+    }
+    #[cfg(windows)]
+    let _ = is_executable;
+    let file = options.open(to);
     let mut file = file.map_err(Failure::Write)?;
     let mut sum = blake3::Hasher::new();
     let mut piece = vec![0; PIECE];

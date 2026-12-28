@@ -61,3 +61,26 @@ pub fn directory(name: &str) -> PathBuf {
     std::fs::create_dir_all(&path).unwrap();
     path
 }
+
+pub fn real(path: impl AsRef<std::path::Path>) -> PathBuf {
+    let real = path.as_ref().canonicalize().unwrap();
+    match real.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(plain) if cfg!(windows) => plain.into(),
+        _ => real,
+    }
+}
+
+pub fn link(target: impl AsRef<std::path::Path>, at: impl AsRef<std::path::Path>) {
+    let (target, at) = (target.as_ref(), at.as_ref());
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, at);
+    #[cfg(windows)]
+    let made = {
+        let target: std::path::PathBuf = target.components().collect();
+        match at.parent().unwrap().join(&target).is_dir() {
+            true => std::os::windows::fs::symlink_dir(target, at),
+            false => std::os::windows::fs::symlink_file(target, at),
+        }
+    };
+    made.unwrap();
+}

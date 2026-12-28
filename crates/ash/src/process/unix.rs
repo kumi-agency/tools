@@ -93,6 +93,10 @@ impl Group {
         }
     }
 
+    pub fn holds_output(&self, _output: &Output) -> bool {
+        true
+    }
+
     pub fn is_alive(&self) -> bool {
         self.leader.is_some_and(|leader| {
             collect_orphans(leader);
@@ -193,7 +197,7 @@ pub fn end_groups(leaders: &[Identity], grace: Duration) {
     });
 }
 
-pub fn is_from(process: Identity, supervisor: Identity) -> bool {
+pub fn is_from(process: Identity, _group: u32, supervisor: Identity) -> bool {
     let session = unsafe { libc::getsid(process.pid as i32) };
     let is_reused = start_time(supervisor.pid).is_some_and(|time| time != supervisor.start_time);
     session == supervisor.pid as i32 && !is_reused
@@ -502,6 +506,14 @@ pub fn is_same_file(file: &File, path: &Path) -> bool {
     file_id(file).is_some_and(|id| folder_id(path) == Some(id))
 }
 
+pub struct Output;
+
+impl Output {
+    pub fn of(_pipes: [&PipeWriter; 2]) -> Self {
+        Self
+    }
+}
+
 pub fn is_hung_up(pipe: &File) -> bool {
     let mut poll = libc::pollfd {
         fd: pipe.as_raw_fd(),
@@ -695,4 +707,12 @@ pub fn kill(process: Identity) {
 
 pub fn signal(to: Identity, signal: i32) -> bool {
     is_running(to) && unsafe { libc::kill(to.pid as i32, signal) } == 0
+}
+
+pub fn patiently<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    act()
+}
+
+pub fn is_going(error: &io::Error) -> bool {
+    error.kind() == io::ErrorKind::NotFound
 }

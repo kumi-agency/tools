@@ -423,13 +423,12 @@ fn help_is_there_with_either_option() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn links_are_followed_on_request() {
     let dir = project("habits_links");
     write(&dir, "other/e", "hit\n");
     write(&dir, "tree/f", "hit\n");
-    let link = |to: &str, name: &str| std::os::unix::fs::symlink(to, dir.join(name)).unwrap();
+    let link = |to: &str, name: &str| common::link(to, dir.join(name));
     link("../other", "tree/link");
     link("..", "other/up");
     assert_eq!(

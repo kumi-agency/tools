@@ -4,6 +4,11 @@ case "$(uname -s)" in
   Darwin) system=macos ;;
   *) system=windows ;;
 esac
+exe=""
+if [ "$system" = windows ]; then
+  exe=.exe
+  RUNNER_TEMP=$(cygpath -u "$RUNNER_TEMP")
+fi
 here=$PWD
 options=(--locked --target "$TARGET")
 failed=()
@@ -42,20 +47,22 @@ provide() {
   mkdir -p "$folder"
   for tool in "$@"; do
     cargo build "${options[@]}" -p "$tool" --bin "$tool"
-    cp "target/$TARGET/debug/$tool" "$folder/"
+    cp "target/$TARGET/debug/$tool$exe" "$folder/"
     "$folder/$tool" --version
   done
 }
 
 pack() {
-  local tool=$1 suffix=""
-  [ "$system" != windows ] || suffix=.exe
+  local tool=$1
   mkdir -p "dist/$name" try
   cp "crates/$tool/README.md" LICENSE "crates/$tool/THIRD-PARTY-LICENSES" \
-    "target/$TARGET/release/$tool$suffix" "dist/$name/"
+    "target/$TARGET/release/$tool$exe" "dist/$name/"
   if [ "$system" = windows ]; then
     (cd dist && 7z a -bso0 -tzip "$name.zip" "$name")
     (cd try && 7z x -y -bso0 "../dist/$name.zip")
+    if [ "$tool" = arc ]; then
+      (cd dist && tar -czf "$name.tar.gz" "$name" && tar -tzf "$name.tar.gz" "$name/arc.exe")
+    fi
   else
     (cd dist && COPYFILE_DISABLE=1 tar -czf "$name.tar.gz" "$name")
     tar -xzf "dist/$name.tar.gz" -C try
@@ -63,7 +70,7 @@ pack() {
       "$name/ $name/LICENSE $name/README.md $name/THIRD-PARTY-LICENSES $name/$tool"
   fi
   rm -r "dist/$name"
-  test "$("try/$name/$tool$suffix" --version | tr -d '\r')" = "$tool $version"
+  test "$("try/$name/$tool$exe" --version | tr -d '\r')" = "$tool $version"
 }
 
 needs_nothing() {

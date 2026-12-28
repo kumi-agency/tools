@@ -21,7 +21,7 @@ arc pull linux:api/target/release/app ./app            # and bring the result ba
 
 `linux` is a node: a machine with a name. `arc node ls` lists them, and `arc node add linux
 build@10.0.0.7` adds one, also behind a jump host or a NAT (`arc skills node`). `arc` needs `ssh` here,
-and runs on Linux (x86_64, aarch64) and on macOS (Apple silicon), on both sides.
+and runs on Linux (x86_64, aarch64), macOS (Apple silicon) and Windows (x86_64), on both sides.
 
 The first line has the number of the job, the whole path and the result. The exit code of `arc` is that of
 the command.

@@ -17,6 +17,7 @@ use serde_json::Value;
 
 pub struct Workspace {
     pub root: PathBuf,
+    is_posix: bool,
 }
 
 #[derive(Debug)]
@@ -57,11 +58,21 @@ impl Workspace {
             fs::create_dir_all(root.join(folder)).unwrap();
         }
         let root = ash::targets::whole_path(&root).unwrap();
-        Self { root }
+        Self {
+            root,
+            is_posix: false,
+        }
+    }
+
+    pub fn posix() -> Self {
+        let mut workspace = Self::new();
+        workspace.is_posix = true;
+        workspace
     }
 
     pub fn path(&self, name: &str) -> PathBuf {
-        self.root.join(name)
+        let parts = name.split('/');
+        parts.fold(self.root.clone(), |path, part| path.join(part))
     }
 
     pub fn put(&self, name: &str, text: impl AsRef<[u8]>) -> String {
@@ -88,6 +99,9 @@ impl Workspace {
             .stdin(Stdio::null());
         for name in ["TMPDIR", "TMP", "TEMP"] {
             command.env(name, self.path("tmp"));
+        }
+        if cfg!(windows) && self.is_posix {
+            command.env("ComSpec", aid());
         }
         command.env("XDG_STATE_HOME", self.path("state"));
         for name in [
@@ -141,6 +155,27 @@ impl Workspace {
             assert!(start.elapsed() < Duration::from_secs(20), "{text:?}");
             thread::sleep(Duration::from_millis(5));
         }
+    }
+}
+
+pub fn link(to: &std::path::Path, at: &std::path::Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(to, at).unwrap();
+    #[cfg(windows)]
+    match to.is_dir() {
+        true => std::os::windows::fs::symlink_dir(to, at).unwrap(),
+        false => std::os::windows::fs::symlink_file(to, at).unwrap(),
+    }
+}
+
+pub fn quoted(text: &str) -> String {
+    ash::text::command_line(&[text])
+}
+
+pub fn in_background(line: &str) -> String {
+    match cfg!(windows) {
+        true => format!("start /b {line} > hold.log 2>&1"),
+        false => format!("{line} > hold.log 2>&1 &"),
     }
 }
 
@@ -228,3 +263,92 @@ pub fn all_gone(processes: &[Identity], limit: Duration) -> bool {
     }
     true
 }
+
+pub const INTERRUPT: i32 = 2;
+pub const KILL: i32 = 9;
+pub const TERMINATE: i32 = 15;
+
+#[cfg(unix)]
+mod signals {
+    use std::process::Command;
+
+    pub fn alone(command: &mut Command) {
+        use std::os::unix::process::CommandExt;
+
+        unsafe {
+            command.pre_exec(|| {
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+                Ok(())
+            });
+        }
+    }
+
+    pub fn send(process: u32, signal: i32) {
+        assert_eq!(unsafe { libc::kill(process as i32, signal) }, 0);
+    }
+
+    pub fn freeze(process: u32) {
+        send(process, libc::SIGSTOP);
+    }
+
+    pub fn thaw(process: u32) {
+        send(process, libc::SIGCONT);
+    }
+}
+
+#[cfg(windows)]
+mod signals {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    use ash::process::Identity;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::Console::{
+        AllocConsole, CTRL_BREAK_EVENT, GenerateConsoleCtrlEvent,
+    };
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NEW_PROCESS_GROUP, OpenProcess, PROCESS_SUSPEND_RESUME,
+    };
+
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtSuspendProcess(process: HANDLE) -> i32;
+        fn NtResumeProcess(process: HANDLE) -> i32;
+    }
+
+    pub fn alone(command: &mut Command) {
+        unsafe { AllocConsole() };
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    }
+
+    pub fn send(process: u32, signal: i32) {
+        match signal {
+            super::INTERRUPT => unsafe {
+                assert_ne!(GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, process), 0);
+            },
+            super::KILL => ash::process::kill(Identity::of(process)),
+            _ => assert!(ash::process::signal(Identity::of(process), signal)),
+        }
+    }
+
+    fn change(process: u32, change: unsafe extern "system" fn(HANDLE) -> i32) {
+        unsafe {
+            let open = OpenProcess(PROCESS_SUSPEND_RESUME, 0, process);
+            assert!(!open.is_null());
+            let open = OwnedHandle::from_raw_handle(open);
+            assert!(change(open.as_raw_handle()) >= 0);
+        }
+    }
+
+    pub fn freeze(process: u32) {
+        change(process, NtSuspendProcess);
+    }
+
+    pub fn thaw(process: u32) {
+        change(process, NtResumeProcess);
+    }
+}
+
+#[allow(unused_imports)]
+pub use signals::{alone, freeze, send, thaw};

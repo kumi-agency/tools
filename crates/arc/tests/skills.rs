@@ -2,7 +2,6 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 use common::{Bench, finish};
@@ -15,7 +14,10 @@ fn call(args: &[&str]) -> common::Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_arc"));
     let home = std::env::temp_dir().join(format!("arc-skills-{}", std::process::id()));
     fs::create_dir_all(&home).unwrap();
-    command.args(args).env("HOME", home);
+    command
+        .args(args)
+        .env("HOME", &home)
+        .env("USERPROFILE", &home);
     finish(command)
 }
 
@@ -115,15 +117,15 @@ fn examples(text: &str) -> Vec<String> {
 fn project() -> Bench {
     let bench = Bench::new();
     let program = |name: &str, text: &str| {
-        let path = bench.put(&format!("bin/{name}"), format!("#!/bin/sh\n{text}\n"));
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        let text = format!("#!/bin/sh\n{text}\n");
+        common::program(&bench.far.join("bin"), name, &text);
     };
     program(
         "cargo",
         "mkdir -p target/release; echo x > target/release/app",
     );
     let server = bench.put("server.py", common::SERVER);
-    let server = format!("exec python3 {} 3000 200", server.display());
+    let server = format!("exec python3 '{}' 3000 200", server.display());
     program("npm", &server);
     let path = format!(
         "PATH={}:$PATH\nexport PATH\n",
@@ -157,8 +159,7 @@ fn project() -> Bench {
     let answer = serde_json::json!({ "data": { "session": "test", "slots": slots } });
     let ash =
         format!("#!/bin/sh\ncase $1 in --version) echo ash 0.1.0;; *) echo '{answer}';; esac\n");
-    let ash = near("bin/ash", &ash);
-    fs::set_permissions(ash, fs::Permissions::from_mode(0o755)).unwrap();
+    common::program(&bench.near.join("bin"), "ash", &ash);
     bench.arc(&["start", "linux:api-srv", "--shell", many]).ok();
     bench.arc(&["start", "gpu:train", "--", "true"]).ok();
     for _ in 0..10 {
@@ -179,7 +180,7 @@ fn every_example_works() {
         let mut examples = examples(&text);
         examples.retain(|example| {
             let is_other = |part: &str| example.contains(part);
-            !["10.0.0.7", "SKILL.md", "--request", "PATTERN"]
+            !["10.0.0.7", " win", "SKILL.md", "--request", "PATTERN"]
                 .iter()
                 .any(|it| is_other(it))
                 && done.insert(example.clone())
@@ -201,10 +202,14 @@ fn every_example_works() {
             }
             let own = bench.near.join("own");
             fs::create_dir_all(&own).unwrap();
-            let _ = std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_arc"), own.join("arc"));
+            let arc = own.join(format!("arc{}", std::env::consts::EXE_SUFFIX));
+            if !arc.exists() {
+                common::link(std::path::Path::new(env!("CARGO_BIN_EXE_arc")), &arc);
+            }
             let path = model.get_envs().find(|(name, _)| *name == "PATH");
             let path = path.unwrap().1.unwrap().to_str().unwrap().to_owned();
-            command.env("PATH", format!("{}:{path}", own.display()));
+            let path = std::iter::once(own).chain(std::env::split_paths(&path));
+            command.env("PATH", std::env::join_paths(path).unwrap());
             command.stdin(std::process::Stdio::null());
             let output = finish(command);
             let is_known = example.starts_with("arc node add gpu") && output.exit == 125;
