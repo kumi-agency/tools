@@ -32,8 +32,8 @@ $here = (wsl -d box -- pwd).Trim()
 @"
 set -e
 apk add --no-cache bash openssh git curl coreutils diffutils python3
-cp built/arc /usr/local/bin/arc
-cp built/arc.exe crates/arc/scripts/try-windows.sh crates/arc/scripts/gate.py /root/
+cp built/linux/arc /usr/local/bin/arc
+cp built/windows/arc.exe crates/arc/scripts/try-windows.sh crates/arc/scripts/gate.py /root/
 mkdir -p /root/.ssh
 cp '$((wsl -d box -- wslpath -a ($keys -replace '\\','/')).Trim())/id_ed25519' /root/.ssh/
 chmod 700 /root/.ssh /usr/local/bin/arc /root/try-windows.sh

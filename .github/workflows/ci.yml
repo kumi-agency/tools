@@ -203,9 +203,9 @@ jobs:
           path: packages
           merge-multiple: true
       - run: |
-          mkdir built
-          tar -xzf packages/*-windows-msvc.tar.gz -C built --strip-components=1
-          tar -xzf packages/*-linux-musl.tar.gz -C built --strip-components=1
+          mkdir -p built/windows built/linux
+          tar -xzf packages/*-windows-msvc.tar.gz -C built/windows --strip-components=1
+          tar -xzf packages/*-linux-musl.tar.gz -C built/linux --strip-components=1
       - shell: powershell
         run: ci/windows.ps1
       - shell: powershell
@@ -218,7 +218,7 @@ jobs:
           sleep 3
           ssh-keyscan localhost > ~/.ssh/known_hosts
           ssh-keyscan -p 2222 localhost >> ~/.ssh/known_hosts
-          crates/arc/scripts/try-from-windows.sh built/arc.exe "$USERNAME@localhost" ssh://root@localhost:2222 built/arc
+          crates/arc/scripts/try-from-windows.sh built/windows/arc.exe "$USERNAME@localhost" ssh://root@localhost:2222 built/linux/arc
 
   mac:
     needs: [plan, check, mac-build]

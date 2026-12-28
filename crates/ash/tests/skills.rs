@@ -236,10 +236,11 @@ fn every_example_works() {
         .parent()
         .unwrap();
     let mut done = BTreeSet::new();
+    let mut failed = Vec::new();
     for (name, text) in texts {
         let workspace = project();
         for example in examples(&text) {
-            let is_for_sh = example.contains("--shell 'for ");
+            let is_for_sh = example.contains(" --shell '");
             if example.contains("SKILL.md")
                 || cfg!(windows) && is_for_sh
                 || !done.insert(example.clone())
@@ -268,10 +269,12 @@ fn every_example_works() {
             let path = own.into_iter().chain(std::env::split_paths(&path));
             command.env("PATH", std::env::join_paths(path).unwrap());
             let output = common::finish(command, "");
-            assert_eq!(output.exit, 0, "{name}: {example}: {output:?}");
-            assert_eq!(output.error, "", "{name}: {example}");
+            if output.exit != 0 || !output.error.is_empty() {
+                failed.push(format!("{name}: {example}: {output:?}"));
+            }
         }
     }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
     assert!(done.len() >= 10, "{done:?}");
 }
 
