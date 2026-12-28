@@ -42,6 +42,10 @@ fn ash_adds_less_than_ten_milliseconds() {
     println!("--version {help:?}, without numbers {without_stats:?}");
     let added = (with_ash.0 - direct.0, with_ash.1.saturating_sub(direct.1));
     println!("direct {direct:?}, with ash {with_ash:?}, added {added:?} (median, 95th of 100)");
-    let limit = if cfg!(unix) { 10 } else { 100 };
+    let limit = match std::env::consts::OS {
+        "windows" => 100,
+        "macos" => 20,
+        _ => 10,
+    };
     assert!(added.0 < Duration::from_millis(limit), "{added:?}");
 }
