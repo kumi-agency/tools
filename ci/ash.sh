@@ -19,12 +19,14 @@ test_without_init() {
   done < "$list"
 }
 
-test_builds() {
-  local tests=(-p ash --release "${options[@]}")
+test_gradle() {
   gradle --version
-  cargo test "${tests[@]}" --test gradle -- --ignored --nocapture --test-threads=1
+  cargo test -p ash --release "${options[@]}" --test gradle -- --ignored --nocapture --test-threads=1
+}
+
+test_maven() {
   mvn --version
-  cargo test "${tests[@]}" --test maven -- --ignored --nocapture
+  cargo test -p ash --release "${options[@]}" --test maven -- --ignored --nocapture
 }
 
 test_it() {
@@ -43,7 +45,10 @@ build() {
   step "ash: speed" cargo test -p ash --release "${options[@]}" --test performance -- \
     --ignored --nocapture --test-threads=1
   case "$TARGET" in
-    x86_64-unknown-linux-musl | x86_64-pc-windows-msvc) step "ash: Gradle and Maven" test_builds ;;
+    x86_64-unknown-linux-musl | x86_64-pc-windows-msvc)
+      step "ash: Gradle" test_gradle
+      step "ash: Maven" test_maven
+      ;;
   esac
 }
 

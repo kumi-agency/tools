@@ -135,11 +135,13 @@ impl Project {
     }
 
     fn gradle(&self, args: &[&str]) -> String {
-        let mut command = Command::new(if cfg!(windows) {
-            "gradle.bat"
-        } else {
-            "gradle"
-        });
+        let mut command = match cfg!(windows) {
+            true => Command::new("cmd"),
+            false => Command::new("gradle"),
+        };
+        if cfg!(windows) {
+            command.args(["/c", "gradle"]);
+        }
         command
             .args(args)
             .current_dir(&self.0.root)

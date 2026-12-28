@@ -347,7 +347,9 @@ fn jj_is_asked_in_its_own_repository() {
             let error = caller.error(&["diff", "-r", "@", &file]);
             assert!(error.contains("run 'jj -R "), "{error}");
             let command = error.split('\'').nth(1).unwrap();
-            here.run("jj", &command.split(' ').skip(1).collect::<Vec<_>>());
+            let args = command.split(' ').skip(1);
+            let args: Vec<&str> = args.map(|arg| arg.trim_matches('"')).collect();
+            here.run("jj", &args);
             caller.ard(&["diff", "-r", "@", &file]);
         }
     }

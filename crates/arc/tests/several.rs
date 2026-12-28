@@ -497,7 +497,7 @@ fn a_signal_names_all_that_goes_on() {
     });
     std::thread::sleep(Duration::from_millis(300));
     common::stop(&child, common::STOPS[0]);
-    let output = end(child).failed(143);
+    let output = end(child).failed(128 + common::STOPS[0]);
     assert_eq!(
         output.error,
         "[arc] interrupted, but mac#1 goes on\n      Wait: `arc wait arm#1 mac#1`\n      \

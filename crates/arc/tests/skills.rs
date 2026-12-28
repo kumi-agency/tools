@@ -124,6 +124,9 @@ fn project() -> Bench {
         "cargo",
         "mkdir -p target/release; echo x > target/release/app",
     );
+    if cfg!(windows) {
+        program("uptime", "echo up");
+    }
     let server = bench.put("server.py", common::SERVER);
     let server = format!("exec python3 '{}' 3000 200", server.display());
     program("npm", &server);
@@ -176,6 +179,7 @@ fn every_example_works() {
     let parts = readme.split("\n## ");
     texts.extend(parts.map(|part| ("README.md".to_owned(), part.to_owned())));
     let mut done = BTreeSet::new();
+    let mut failed = Vec::new();
     for (name, text) in texts {
         let mut examples = examples(&text);
         examples.retain(|example| {
@@ -213,13 +217,13 @@ fn every_example_works() {
             command.stdin(std::process::Stdio::null());
             let output = finish(command);
             let is_known = example.starts_with("arc node add gpu") && output.exit == 125;
-            assert!(
-                output.exit == 0 || is_known,
-                "{name}: {example}: {output:?}"
-            );
+            if output.exit != 0 && !is_known {
+                failed.push(format!("{name}: {example}: {output:?}"));
+            }
         }
         bench.arc(&["forward", "--stop", "--all"]).ok();
         bench.arc(&["stop", "linux", "--all"]);
     }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
     assert!(done.len() >= 40, "{done:?}");
 }

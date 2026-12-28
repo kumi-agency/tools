@@ -92,8 +92,9 @@ jobs:
       - run: rustup target add "$TARGET"
       - run: ci/test.sh package "$TOOL"
       - id: rust
+        if: ${{ !cancelled() }}
         run: echo "version=$(rustc -V | cut -d ' ' -f 2)-$ImageOS" >> "$GITHUB_OUTPUT"
-      - if: matrix.tests
+      - if: ${{ !cancelled() && matrix.tests }}
         uses: actions/cache@v6
         with:
           path: |
@@ -102,7 +103,7 @@ jobs:
             target/${{ matrix.target }}/debug
           key: ${{ matrix.tool }}-${{ matrix.target }}-${{ steps.rust.outputs.version }}-${{ hashFiles('.cargo/config.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
           restore-keys: ${{ matrix.tool }}-${{ matrix.target }}-${{ steps.rust.outputs.version }}-
-      - if: matrix.tests
+      - if: ${{ !cancelled() && matrix.tests }}
         run: ci/test.sh test "$TOOL"
       - if: matrix.tests
         run: cargo clean --locked --target "$TARGET" -p ard -p aed -p ash -p arc || true

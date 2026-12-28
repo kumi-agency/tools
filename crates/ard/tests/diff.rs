@@ -814,13 +814,14 @@ fn jj_shows_the_working_copy_without_recording_it() {
 
     repo.write("src/a b.rs", NEW);
     fs::remove_file(repo.root.join("gone.txt")).unwrap();
-    repo.write("q\"t.txt", "new\n");
+    let odd = if cfg!(windows) { "q't.txt" } else { "q\"t.txt" };
+    repo.write(odd, "new\n");
     let json = repo.json(&["--stat"]);
     assert_eq!(json["data"]["vcs"], "jj");
     assert_eq!(json["data"]["comparison"], "changes in @, the working copy");
     let expected = [
         ("gone.txt", "deleted", vec![]),
-        ("q\"t.txt", "added", vec![]),
+        (odd, "added", vec![]),
         (
             "src/a b.rs",
             "modified",
