@@ -2,10 +2,6 @@
 test_it() {
   [ "$system" != linux ] || export AED_TEST_NEEDS_ALL=1
   lint_and_test aed
-  if [ "$TARGET" = x86_64-unknown-linux-gnu ]; then
-    step "aed: speed" cargo test -p aed --release "${options[@]}" --test performance -- \
-      --ignored --nocapture --test-threads=1
-  fi
 }
 
 build() {
@@ -16,6 +12,10 @@ build() {
     export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C link-arg=-fuse-ld=lld -C link-arg=-B$lld"
   fi
   cargo build --release "${options[@]}" -p aed
+  if [ "$TARGET" = x86_64-unknown-linux-gnu ]; then
+    step "aed: speed" cargo test -p aed --release "${options[@]}" --test performance -- \
+      --ignored --nocapture --test-threads=1
+  fi
 }
 
 try_in() {

@@ -7,9 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from plan import LINUX, MORE, WINDOWS
-
-MACS = {"aed": ["aarch64-apple-darwin", "x86_64-apple-darwin"]}
+from plan import LINUX, MORE, WINDOWS, macs
 
 
 def version_of(tool):
@@ -20,8 +18,8 @@ def version_of(tool):
 
 def main():
     tool, source, goal = sys.argv[1:]
-    targets = [place["target"] for place in LINUX + WINDOWS + MORE.get(tool, [])]
-    targets += MACS.get(tool, ["aarch64-apple-darwin"])
+    places = LINUX + WINDOWS + MORE.get(tool, []) + macs(tool)
+    targets = [place["target"] for place in places]
     version = version_of(tool)
     expected = [
         f"{tool}-{version}-{target}.{'zip' if 'windows' in target else 'tar.gz'}"

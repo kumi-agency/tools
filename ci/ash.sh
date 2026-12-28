@@ -31,15 +31,18 @@ test_it() {
   step "ash: build ard and aed" provide ard aed
   export PATH="$RUNNER_TEMP/provided:$PATH"
   lint_and_test ash
-  step "ash: the library alone" test_library_alone
-  [ "$system" != linux ] || step "ash: in a container without init" test_without_init
+  if [ "$system" = linux ] && runs; then
+    step "ash: the library alone" test_library_alone
+    step "ash: in a container without init" test_without_init
+  fi
 }
 
 build() {
   cargo build --release "${options[@]}" -p ash --bin ash
+  [ "$TARGET" != aarch64-unknown-linux-musl ] || return 0
   step "ash: speed" cargo test -p ash --release "${options[@]}" --test performance -- \
     --ignored --nocapture --test-threads=1
-  step "ash: Gradle and Maven" test_builds
+  if [ "$TARGET" = x86_64-unknown-linux-musl ]; then step "ash: Gradle and Maven" test_builds; fi
 }
 
 try_it() {

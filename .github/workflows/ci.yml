@@ -14,9 +14,11 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_TERM_COLOR: always
 
 defaults:
@@ -32,6 +34,7 @@ jobs:
     outputs:
       tools: ${{ steps.plan.outputs.tools }}
       jobs: ${{ steps.plan.outputs.jobs }}
+      macs: ${{ steps.plan.outputs.macs }}
       keys: ${{ steps.plan.outputs.keys }}
     steps:
       - uses: actions/checkout@v7
@@ -77,15 +80,32 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     env:
       TARGET: ${{ matrix.target }}
+      TESTS: ${{ matrix.tests }}
       TOOL: ${{ matrix.tool }}
     steps:
       - uses: actions/checkout@v7
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y musl-tools zsh fish dash acl strace openssh-server
+          sudo apt-get install -y musl-tools
+          [ "$TESTS" = false ] || sudo apt-get install -y zsh fish dash acl strace openssh-server
       - run: rustup target add "$TARGET"
-      - run: ci/test.sh "$TOOL"
+      - run: ci/test.sh package "$TOOL"
+      - id: rust
+        run: echo "version=$(rustc -V | cut -d ' ' -f 2)-$ImageOS" >> "$GITHUB_OUTPUT"
+      - if: matrix.tests
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/git/checkouts
+            target/debug
+            target/${{ matrix.target }}/debug
+          key: ${{ matrix.tool }}-${{ matrix.target }}-${{ steps.rust.outputs.version }}-${{ hashFiles('.cargo/config.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          restore-keys: ${{ matrix.tool }}-${{ matrix.target }}-${{ steps.rust.outputs.version }}-
+      - if: matrix.tests
+        run: ci/test.sh test "$TOOL"
+      - if: matrix.tests
+        run: cargo clean --locked --target "$TARGET" -p ard -p aed -p ash -p arc || true
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.tool }}-${{ matrix.target }}
@@ -107,6 +127,61 @@ jobs:
       - run: |
           tar -xzf packages/*.tar.gz -C packages --strip-components=1
           ci/machine.sh logout packages/arc
+
+  mac-build:
+    needs: plan
+    if: needs.plan.outputs.macs != '[]'
+    name: ${{ matrix.tool }} ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.macs) }}
+    env:
+      TARGET: ${{ matrix.target }}
+      TOOL: ${{ matrix.tool }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: /Users/runner/work/tools/tools
+    steps:
+      - uses: actions/checkout@v7
+      - working-directory: /
+        run: |
+          sudo mkdir -p /Users/runner/work
+          sudo mount --bind /home/runner/work /Users/runner/work
+      - run: |
+          rustup target add "$TARGET"
+          python3 -m pip install --target "$RUNNER_TEMP/zig" --require-hashes -r ci/zig.txt
+          echo "PYTHONPATH=$RUNNER_TEMP/zig" >> "$GITHUB_ENV"
+          cargo install --locked --debug cargo-zigbuild@0.25.1
+      - run: ci/test.sh package "$TOOL"
+      - id: rust
+        run: echo "version=$(rustc -V | cut -d ' ' -f 2)-$ImageOS" >> "$GITHUB_OUTPUT"
+      - if: matrix.tests
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/git/checkouts
+            target/debug
+            target/${{ matrix.target }}/debug
+          key: ${{ matrix.tool }}-${{ matrix.target }}-${{ steps.rust.outputs.version }}-${{ hashFiles('.cargo/config.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
+          restore-keys: ${{ matrix.tool }}-${{ matrix.target }}-${{ steps.rust.outputs.version }}-
+      - if: matrix.tests
+        run: ci/test.sh test "$TOOL"
+      - run: |
+          sort -u "target/made/$TARGET/$TOOL/programs" | sed "s|^$PWD/||" > programs
+          tar -cf made.tar dist target/made -T programs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: made-${{ matrix.tool }}-${{ matrix.target }}
+          path: made.tar
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 3
+      - if: matrix.tests
+        run: cargo clean --locked --target "$TARGET" -p ard -p aed -p ash -p arc || true
 
   windows:
     needs: [plan, test]
@@ -140,17 +215,24 @@ jobs:
           crates/arc/scripts/try-from-windows.sh built/arc.exe "$USERNAME@localhost" ssh://root@localhost:2222 built/arc
 
   mac:
-    needs: [plan, check, test]
+    needs: [plan, check, mac-build]
     runs-on: macos-latest
-    timeout-minutes: 150
+    timeout-minutes: 60
     env:
       TARGET: aarch64-apple-darwin
       TOOLS: ${{ needs.plan.outputs.tools }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: made-*
+          path: made
+      - run: for one in made/*/made.tar; do tar -xf "$one"; done
       - id: ard
         if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'ard') }}
-        run: ci/test.sh ard
+        run: |
+          ci/test.sh test ard
+          ci/test.sh package ard
       - if: ${{ !cancelled() && steps.ard.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
@@ -160,9 +242,9 @@ jobs:
         if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'aed') }}
         run: |
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
-          rustup target add x86_64-apple-darwin
-          ci/test.sh aed
-          TARGET=x86_64-apple-darwin ci/test.sh aed
+          ci/test.sh test aed
+          ci/test.sh package aed
+          TARGET=x86_64-apple-darwin ci/test.sh package aed
       - if: ${{ !cancelled() && steps.aed.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
@@ -170,7 +252,9 @@ jobs:
           path: dist/aed-*
       - id: ash
         if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'ash') }}
-        run: ci/test.sh ash
+        run: |
+          ci/test.sh test ash
+          ci/test.sh package ash
       - if: ${{ !cancelled() && steps.ash.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
@@ -180,7 +264,8 @@ jobs:
         if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'arc') }}
         run: |
           brew install fish
-          ci/test.sh arc
+          ci/test.sh test arc
+          ci/test.sh package arc
           ci/machine.sh mac try/arc-*-aarch64-apple-darwin/arc
       - if: ${{ !cancelled() && steps.arc.outcome == 'success' }}
         uses: actions/upload-artifact@v7

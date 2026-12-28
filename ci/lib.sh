@@ -13,6 +13,8 @@ here=$PWD
 options=(--locked --target "$TARGET")
 failed=()
 
+runs() { [ "$system" = macos ] || [[ "$TARGET" != *-apple-darwin ]]; }
+
 step() {
   local title=$1 code
   shift
@@ -48,28 +50,36 @@ provide() {
   for tool in "$@"; do
     cargo build "${options[@]}" -p "$tool" --bin "$tool"
     cp "target/$TARGET/debug/$tool$exe" "$folder/"
-    "$folder/$tool" --version
+    if runs; then "$folder/$tool" --version; fi
   done
 }
 
 pack() {
   local tool=$1
-  mkdir -p "dist/$name" try
+  mkdir -p "dist/$name"
   cp "crates/$tool/README.md" LICENSE "crates/$tool/THIRD-PARTY-LICENSES" \
     "target/$TARGET/release/$tool$exe" "dist/$name/"
   if [ "$system" = windows ]; then
     (cd dist && 7z a -bso0 -tzip "$name.zip" "$name")
-    (cd try && 7z x -y -bso0 "../dist/$name.zip")
     if [ "$tool" = arc ]; then
       (cd dist && tar -czf "$name.tar.gz" "$name" && tar -tzf "$name.tar.gz" "$name/arc.exe")
     fi
   else
     (cd dist && COPYFILE_DISABLE=1 tar -czf "$name.tar.gz" "$name")
-    tar -xzf "dist/$name.tar.gz" -C try
     test "$(tar -tzf "dist/$name.tar.gz" | LC_ALL=C sort | xargs)" = \
       "$name/ $name/LICENSE $name/README.md $name/THIRD-PARTY-LICENSES $name/$tool"
   fi
   rm -r "dist/$name"
+}
+
+unpack() {
+  local tool=$1
+  mkdir -p try
+  if [ "$system" = windows ]; then
+    (cd try && 7z x -y -bso0 "../dist/$name.zip")
+  else
+    tar -xzf "dist/$name.tar.gz" -C try
+  fi
   test "$("try/$name/$tool$exe" --version | tr -d '\r')" = "$tool $version"
 }
 

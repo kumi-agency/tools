@@ -13,6 +13,7 @@
 - `crates/ard`, `crates/aed`, `crates/ash`, `crates/arc`: the tools. `aed`, `ash` and `arc` use `ard` as a library, `arc` also `ash`.
 - Shared versions of dependencies are in `[workspace.dependencies]`. Each tool has its own version.
 - `ci/plan.py` decides what to test, `ci/TOOL.sh` tests one tool.
+- Programs and tests for macOS are built on Linux with `cargo-zigbuild`, a Mac only runs them: `ci/apple.sh`. Packages are built without the cache.
 - `aui/probes/macos` is a separate package.
 
 ## jj
