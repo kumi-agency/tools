@@ -191,7 +191,7 @@ jobs:
 
   windows:
     needs: [plan, test]
-    if: contains(fromJSON(needs.plan.outputs.tools), 'arc')
+    if: ${{ !cancelled() && contains(fromJSON(needs.plan.outputs.tools), 'arc') }}
     name: arc from and to Windows
     runs-on: windows-latest
     timeout-minutes: 40

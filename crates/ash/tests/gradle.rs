@@ -147,8 +147,10 @@ impl Project {
             .current_dir(&self.0.root)
             .stdin(Stdio::null());
         self.set(&mut command);
-        let output = command.output().unwrap();
-        String::from_utf8_lossy(&output.stdout).into_owned()
+        let place = self.0.path("gradle.log");
+        command.stdout(fs::File::create(&place).unwrap());
+        command.stderr(Stdio::null()).status().unwrap();
+        String::from_utf8_lossy(&fs::read(place).unwrap()).into_owned()
     }
 
     fn daemons(&self) -> Vec<Identity> {

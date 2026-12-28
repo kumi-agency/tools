@@ -21,7 +21,7 @@ test_without_init() {
 
 test_gradle() {
   gradle --version
-  cargo test -p ash --release "${options[@]}" --test gradle -- --ignored --nocapture --test-threads=1
+  timeout 600 cargo test -p ash --release "${options[@]}" --test gradle -- --ignored --nocapture --test-threads=1
 }
 
 test_maven() {
