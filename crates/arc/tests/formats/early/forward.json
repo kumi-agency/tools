@@ -1,0 +1,1 @@
+{"schema":1,"port":42683,"addresses":["127.0.0.1:42683"],"node":"box","destination":"box","target":{"host":"localhost","port":9},"caller":{"client":"0a1b2c3d4e5f60718293a4b5c6d7e8f9","host":"laptop","session":"test"},"pid":4289,"problem":null}

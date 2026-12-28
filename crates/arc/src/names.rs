@@ -1,0 +1,160 @@
+use crate::config::check_name;
+use crate::request::{Job, Lines};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobName {
+    pub node: String,
+    pub job: Job,
+}
+
+impl JobName {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let odd = || {
+            format!(
+                "'{text}' names no job; write the node and the number, such as linux#12, or the \
+                 name, such as linux:api-srv"
+            )
+        };
+        let (node, job) = text.split_once(['#', ':']).ok_or_else(odd)?;
+        check_name(node)?;
+        let job = match job.parse() {
+            Ok(number) => Job::Number(number),
+            Err(_) if text[node.len()..].starts_with(':') && ash::session::is_name(job) => {
+                Job::Name(job.to_owned())
+            }
+            Err(_) => return Err(odd()),
+        };
+        Ok(Self {
+            node: node.to_owned(),
+            job,
+        })
+    }
+
+    pub fn shown(&self) -> String {
+        let node = &self.node;
+        match &self.job {
+            Job::Number(number) => format!("{node}#{number}"),
+            Job::Name(name) => format!("{node}:{name}"),
+            Job::Request(request) => format!("{node} --request {request}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogName {
+    pub job: JobName,
+    pub lines: Option<Lines>,
+}
+
+impl LogName {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let start = text.find(['#', ':']).map_or(text.len(), |at| at + 1);
+        let (job, lines) = match text[start..].split_once(':') {
+            Some((job, lines)) => (&text[..start + job.len()], Some(lines)),
+            None => (text, None),
+        };
+        let lines = lines.map(|lines| {
+            range(lines).ok_or_else(|| format!("'{lines}' is no range of lines, such as 22-240"))
+        });
+        Ok(Self {
+            job: JobName::parse(job)?,
+            lines: lines.transpose()?,
+        })
+    }
+}
+
+fn range(lines: &str) -> Option<Lines> {
+    let (start, end) = lines.split_once('-').unwrap_or((lines, lines));
+    let start: usize = start.parse().ok()?;
+    let end = match end {
+        "" => None,
+        end => Some(end.parse().ok()?),
+    };
+    let is_range = start > 0 && end.is_none_or(|end| start <= end);
+    is_range.then_some(Lines::Range(start, end))
+}
+
+pub fn new_job(text: &str) -> Result<(String, String), String> {
+    match JobName::parse(text) {
+        Ok(JobName {
+            node,
+            job: Job::Name(name),
+        }) => Ok((node, name)),
+        _ => Err(format!(
+            "'{text}' is no name for a new job; write the node and a name of lowercase letters, \
+             digits, '-' and '_', such as linux:api-srv"
+        )),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemotePath {
+    pub node: String,
+    pub path: String,
+}
+
+impl RemotePath {
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let (node, path) = text.split_once(':').ok_or_else(|| {
+            format!("'{text}' names no path on a node; write it such as linux:work/api")
+        })?;
+        check_name(node)?;
+        if path.is_empty() {
+            return Err(format!(
+                "'{text}' has no path; for the workdir of the node, write {node}:."
+            ));
+        }
+        Ok(Self {
+            node: node.to_owned(),
+            path: path.to_owned(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_has_a_node() {
+        let job = |text: &str| JobName::parse(text).map(|job| (job.node, job.job));
+        let expected = |job| Ok(("linux".to_owned(), job));
+        assert_eq!(job("linux#12"), expected(Job::Number(12)));
+        assert_eq!(job("linux:12"), expected(Job::Number(12)));
+        assert_eq!(job("linux:api-1"), expected(Job::Name("api-1".to_owned())));
+        for odd in [
+            "12",
+            "linux",
+            "linux#",
+            "linux#api",
+            "linux:A",
+            "#12",
+            "Linux#1",
+            "a:b#1",
+        ] {
+            assert!(job(odd).is_err(), "{odd}");
+        }
+        assert!(new_job("linux:12").is_err());
+        assert!(new_job("linux:api").is_ok());
+    }
+
+    #[test]
+    fn a_log_can_have_lines() {
+        let lines = |text: &str| LogName::parse(text).map(|log| log.lines);
+        assert_eq!(lines("a#12"), Ok(None));
+        assert_eq!(lines("a#12:22-240"), Ok(Some(Lines::Range(22, Some(240)))));
+        assert_eq!(lines("a:api:5"), Ok(Some(Lines::Range(5, Some(5)))));
+        assert_eq!(lines("a:12:5-"), Ok(Some(Lines::Range(5, None))));
+        for odd in ["a#12:", "a#12:0-3", "a#12:9-3", "a#12:x", "a:api:-5"] {
+            assert!(lines(odd).is_err(), "{odd}");
+        }
+    }
+
+    #[test]
+    fn a_path_has_a_node() {
+        assert_eq!(RemotePath::parse("a:~/x:y").unwrap().path, "~/x:y");
+        for odd in ["a", "a:", "/x", "./a:b"] {
+            assert!(RemotePath::parse(odd).is_err(), "{odd}");
+        }
+    }
+}

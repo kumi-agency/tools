@@ -1,0 +1,14 @@
+{
+  "name": "aui-probe-fixture-electron",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Electron test window for aui-probe",
+  "main": "main.js",
+  "dependencies": {
+    "electron": "45.8.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "lexical": "0.54.0",
+    "@lexical/rich-text": "0.54.0"
+  }
+}

@@ -1,0 +1,69 @@
+[package]
+name = "ard"
+version = "0.1.0"
+edition.workspace = true
+description = "Read code within a fixed character budget, for AI agents"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["pdf", "rust", "python", "typescript", "javascript", "go", "c", "cpp", "java", "csharp", "ruby", "kotlin", "swift", "shell", "markdown"]
+rust = ["dep:tree-sitter-rust"]
+python = ["dep:tree-sitter-python"]
+typescript = ["dep:tree-sitter-typescript"]
+javascript = ["dep:tree-sitter-javascript"]
+go = ["dep:tree-sitter-go"]
+c = ["dep:tree-sitter-c"]
+cpp = ["dep:tree-sitter-cpp"]
+java = ["dep:tree-sitter-java"]
+csharp = ["dep:tree-sitter-c-sharp"]
+ruby = ["dep:tree-sitter-ruby"]
+kotlin = ["dep:tree-sitter-kotlin"]
+swift = ["dep:tree-sitter-swift"]
+shell = ["dep:tree-sitter-bash"]
+pdf = ["dep:hayro-interpret"]
+markdown = ["dep:pulldown-cmark"]
+
+[dependencies]
+chardetng.workspace = true
+clap.workspace = true
+encoding_rs.workspace = true
+hayro-interpret = { workspace = true, optional = true }
+ignore.workspace = true
+pulldown-cmark = { workspace = true, optional = true }
+regex.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+tree-sitter.workspace = true
+tree-sitter-bash = { version = "0.25", optional = true }
+tree-sitter-c = { version = "0.24", optional = true }
+tree-sitter-c-sharp = { version = "0.25", optional = true }
+tree-sitter-cpp = { version = "0.23", optional = true }
+tree-sitter-go = { version = "0.25", optional = true }
+tree-sitter-java = { version = "0.23", optional = true }
+tree-sitter-javascript = { version = "0.25", optional = true }
+tree-sitter-kotlin = { git = "https://github.com/fwcd/tree-sitter-kotlin", rev = "d6af96d2e23ef0a8ff5ab512864378cf08fba311", optional = true }
+tree-sitter-python = { version = "0.25", optional = true }
+tree-sitter-ruby = { version = "0.23", optional = true }
+tree-sitter-rust = { version = "0.24", optional = true }
+tree-sitter-swift = { version = "0.7", optional = true }
+tree-sitter-typescript = { version = "0.23", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Wdk_System_Threading",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    "Win32_System_JobObjects",
+    "Win32_System_Kernel",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }

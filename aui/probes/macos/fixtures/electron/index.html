@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>aui-probe Electron</title>
+<style>
+  body { margin: 0; background: #e6e6e6; font: 13px system-ui; }
+  .mark { position: absolute; width: 60px; height: 40px; border: 0; padding: 0; }
+  #tick { position: absolute; left: 84px; top: 16px; }
+  #tick i { position: absolute; top: 0; width: 12px; height: 12px; }
+  #root { position: absolute; left: 16px; top: 90px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+  #probe-area { width: 320px; height: 100px; background: #fff; border: 1px solid #999; overflow: auto; }
+  #probe-scroll { position: absolute; left: 400px; top: 90px; width: 250px; height: 240px; overflow: auto; background: #fff; }
+  #probe-scroll p { height: 20px; margin: 10px; }
+</style>
+</head>
+<body>
+  <div class="mark" id="probe-mark-a" role="button" aria-label="probe-mark-a" style="left:16px;top:16px;background:#f0f"></div>
+  <div id="tick" aria-hidden="true"></div>
+  <div class="mark" id="probe-mark-b" role="button" aria-label="probe-mark-b" style="right:16px;bottom:16px;background:#0ff"></div>
+  <div id="root"></div>
+  <div id="probe-scroll" role="group" aria-label="probe-scroll" tabindex="0"></div>
+  <script src="renderer.js"></script>
+</body>
+</html>

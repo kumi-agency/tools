@@ -1,0 +1,49 @@
+[package]
+name = "ash"
+version = "0.1.0"
+edition.workspace = true
+description = "Run commands in several directories with output of a bounded size, for AI agents"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+default-run = "ash"
+
+[features]
+default = ["eval"]
+eval = ["dep:rquickjs"]
+
+[dependencies]
+ard.workspace = true
+clap = { workspace = true, features = ["suggestions"] }
+regex.workspace = true
+rquickjs = { workspace = true, optional = true }
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+
+[[bin]]
+name = "ash"
+path = "src/main.rs"
+required-features = ["eval"]
+
+[[bin]]
+name = "aid"
+path = "tests/common/aid.rs"
+test = false
+
+[[test]]
+name = "embed_threads"
+harness = false
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }

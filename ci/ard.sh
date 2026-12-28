@@ -1,0 +1,38 @@
+
+install_jj() {
+  local sum archive=jj-v0.45.1-$TARGET.tar.gz
+  case "$TARGET" in
+    aarch64-apple-darwin) sum=51ba42e3d0682616f6eb015045bfe45289b396f03511f9897f645ce8e9272743 ;;
+    x86_64-unknown-linux-musl) sum=f35438350b5d61963aac5dd74ede510b31d6b9690769d1a6268cf058cc825f72 ;;
+    aarch64-unknown-linux-musl) sum=7349a43dd5a20dbc998b10114daa0ee63d2ab863fb822c7eb6b0ebca5903cc69 ;;
+  esac
+  mkdir -p "$RUNNER_TEMP/jj"
+  cd "$RUNNER_TEMP/jj"
+  curl -fsSLO --retry 3 "https://github.com/jj-vcs/jj/releases/download/v0.45.1/$archive"
+  echo "$sum  $archive" | shasum -a 256 -c -
+  tar -xzf "$archive" ./jj
+}
+
+test_it() {
+  step "ard: install jj" install_jj
+  export PATH="$RUNNER_TEMP/jj:$PATH" ARD_TEST_NEEDS_JJ=1
+  lint_and_test ard
+}
+
+build() {
+  cargo build --release "${options[@]}" -p ard
+}
+
+try_it() {
+  local package=$1
+  needs_nothing "$package/ard"
+  cd "$here/try"
+  "$package/ard" shims shims
+  "$package/ard" exec --shims shims -- "$BASH" -c "head -n 3 '$name/README.md'" | tee output
+  grep -q 'README.md:1-3 of ' output
+  if [ "$system" = linux ]; then
+    docker run --rm -v "$package:/package:ro" alpine:3 \
+      /package/ard search '^# ard$' /package/README.md | tee output
+    grep -q '^1 match in 1 file' output
+  fi
+}

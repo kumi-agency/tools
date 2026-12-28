@@ -1,0 +1,38 @@
+[package]
+name = "aed"
+version = "0.1.0"
+edition.workspace = true
+description = "Edit files by exact text, all or nothing, for AI agents"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ard = { workspace = true, features = ["rust", "python", "typescript", "javascript", "go", "c", "cpp", "java", "csharp", "ruby", "kotlin", "swift"] }
+clap = { workspace = true, features = ["suggestions"] }
+encoding_rs.workspace = true
+ignore.workspace = true
+pulldown-cmark.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+similar.workspace = true
+tree-sitter.workspace = true
+
+[dev-dependencies]
+roxmltree.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+] }
+
+[lints.clippy]
+result_large_err = "allow"

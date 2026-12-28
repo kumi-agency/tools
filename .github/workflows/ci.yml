@@ -1,0 +1,195 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tools:
+        description: Tools to test in any case, such as `ard ash`
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tools: ${{ steps.plan.outputs.tools }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+      keys: ${{ steps.plan.outputs.keys }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOLS: ${{ inputs.tools }}
+        run: |
+          read -ra tools <<< "$TOOLS"
+          python3 ci/plan.py "${tools[@]}" | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - if: success() || failure()
+        run: cargo fmt --all --check
+      - if: success() || failure()
+        run: python3 ci/comments.py
+      - id: notices
+        if: success() || failure()
+        run: python3 scripts/notices.py --check
+      - if: failure() && steps.notices.outcome == 'failure'
+        run: |
+          python3 scripts/notices.py || true
+          tar -czf - crates/*/THIRD-PARTY-LICENSES | base64 -w 200
+      - if: (success() || failure()) && contains(fromJSON(needs.plan.outputs.tools), 'ard')
+        run: |
+          cargo clippy --locked -p ard --no-default-features -- -D warnings
+          cargo clippy --locked -p ard --no-default-features --features python -- -D warnings
+
+  test:
+    needs: plan
+    if: needs.plan.outputs.tools != '[]'
+    name: ${{ matrix.tool }} ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    env:
+      TARGET: ${{ matrix.target }}
+      TOOL: ${{ matrix.tool }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools zsh fish dash acl strace openssh-server
+      - run: rustup target add "$TARGET"
+      - run: ci/test.sh "$TOOL"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.tool }}-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  machine:
+    needs: [plan, test]
+    if: contains(fromJSON(needs.plan.outputs.tools), 'arc')
+    name: arc on ${{ matrix.system }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [logout, fedora]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: arc-x86_64-unknown-linux-musl
+          path: packages
+      - run: |
+          tar -xzf packages/*.tar.gz -C packages --strip-components=1
+          ci/machine.sh "${{ matrix.system }}" packages/arc
+
+  mac:
+    needs: [plan, check, test]
+    runs-on: macos-latest
+    timeout-minutes: 150
+    env:
+      TARGET: aarch64-apple-darwin
+      TOOLS: ${{ needs.plan.outputs.tools }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: ard
+        if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'ard') }}
+        run: ci/test.sh ard
+      - if: ${{ !cancelled() && steps.ard.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ard-aarch64-apple-darwin
+          path: dist/ard-*
+      - id: aed
+        if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'aed') }}
+        run: |
+          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+          rustup target add x86_64-apple-darwin
+          ci/test.sh aed
+          TARGET=x86_64-apple-darwin ci/test.sh aed
+      - if: ${{ !cancelled() && steps.aed.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: aed-apple-darwin
+          path: dist/aed-*
+      - id: ash
+        if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'ash') }}
+        run: ci/test.sh ash
+      - if: ${{ !cancelled() && steps.ash.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ash-aarch64-apple-darwin
+          path: dist/ash-*
+      - if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'arc') }}
+        uses: actions/download-artifact@v8
+        with:
+          name: arc-aarch64-unknown-linux-musl
+          path: linux
+      - id: arc
+        if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'arc') }}
+        run: |
+          brew install fish
+          ci/test.sh arc
+          tar -xzf linux/*.tar.gz -C linux --strip-components=1
+          ci/several.sh try/arc-*-aarch64-apple-darwin/arc linux/arc
+      - if: ${{ !cancelled() && steps.arc.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: arc-aarch64-apple-darwin
+          path: dist/arc-*
+
+  tested:
+    needs: [plan, check, test, machine, mac]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.mac.result != 'skipped' }}
+    name: ${{ matrix.tool }} is tested
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: ${{ fromJSON(needs.plan.outputs.tools) }}
+    env:
+      TOOL: ${{ matrix.tool }}
+      MACHINE: ${{ needs.machine.result }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: test "$TOOL" != arc || test "$MACHINE" = success
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ${{ matrix.tool }}-*
+          path: packages
+          merge-multiple: true
+      - run: python3 ci/collect.py "$TOOL" packages dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.tool }}-tested-${{ fromJSON(needs.plan.outputs.keys)[matrix.tool] }}
+          path: dist/*
+          retention-days: 90

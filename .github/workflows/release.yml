@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags: ["*-v*"]
+  workflow_dispatch:
+    inputs:
+      tool:
+        type: choice
+        options: [ard, aed, ash, arc]
+      publish:
+        description: Publish the version in Cargo.toml
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  packages:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tool: ${{ steps.packages.outputs.tool }}
+      version: ${{ steps.packages.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOOL: ${{ inputs.tool }}
+          PUBLISH: ${{ inputs.publish }}
+        run: python3 ci/release.py dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: packages
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TOOL: ${{ needs.packages.outputs.tool }}
+      VERSION: ${{ needs.packages.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+      - run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          gh release create "$TOOL-v$VERSION" dist/* \
+            --target "$GITHUB_SHA" \
+            --title "$TOOL $VERSION" \
+            --notes-file "crates/$TOOL/release-notes/$VERSION.md" \
+            --latest=false

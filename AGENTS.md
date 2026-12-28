@@ -1,0 +1,53 @@
+# Development
+
+## Rules
+
+- No comments in code: Rust, scripts, workflows, TOML, queries. `ci/comments.py` checks, `ci/comments.py --fix` removes. Test data in `crates/ard/tests/samples` is exempt.
+- Everything a user of a tool needs is in `crates/TOOL/src/skills/*.md`, complete and exact. Options come from their definition in the program. README files stay minimal.
+- Every commit message is `update`, without body or trailers. The author has a no-reply address.
+- No pull requests, no branches on GitHub. Work in a jj workspace, merge into `main` locally, push `main`.
+- Nothing internal in the repository: names, machines, addresses, keys, other projects.
+
+## Layout
+
+- `crates/ard`, `crates/aed`, `crates/ash`, `crates/arc`: the tools. `aed`, `ash` and `arc` use `ard` as a library, `arc` also `ash`.
+- Shared versions of dependencies are in `[workspace.dependencies]`. Each tool has its own version.
+- `ci/plan.py` decides what to test, `ci/TOOL.sh` tests one tool.
+- `aui/probes/macos` is a separate package.
+
+## jj
+
+```sh
+jj git clone --colocate https://github.com/kumi-agency/tools && cd tools
+jj config set --repo user.name NAME && jj config set --repo user.email NAME@users.noreply.github.com
+jj workspace add ../tools-TASK -r main && cd ../tools-TASK   # start
+jj git fetch && jj rebase -b @ -d main                       # take in what is new on main
+jj status && jj resolve --list                               # conflicts: edit the files, nothing else to do
+jj commit -m update                                          # done
+jj git fetch && jj rebase -b @- -d main
+jj bookmark set main -r @- && jj git push --bookmark main
+cd ../tools && jj workspace forget tools-TASK && rm -r ../tools-TASK
+```
+
+If the push is refused, somebody was faster: fetch, rebase and push again.
+
+## Test
+
+Always one tool with `-p`: with the whole workspace, Cargo builds each with features that only another needs.
+
+```sh
+cargo fmt --all --check && python3 ci/comments.py && python3 scripts/notices.py --check
+cargo clippy --locked -p TOOL --all-targets -- -D warnings
+cargo test --locked -p TOOL
+```
+
+- After a change of `Cargo.lock`, run `python3 scripts/notices.py`.
+- After a change of a library, test the tools that use it, too.
+- `ash` needs `ard` and `aed` of `target/debug` on `PATH`. `arc` needs `sshd`, `zsh` and `fish`, and `ARC_TEST_ASH` with the path of `ash`.
+- CI runs for what is pushed to `main`, on Linux, Windows (`aed`) and macOS. If it fails, repair `main` at once.
+
+## Release
+
+1. Set `version` in `crates/TOOL/Cargo.toml` and write `crates/TOOL/release-notes/VERSION.md`.
+2. Push `main` and wait until CI has passed for that commit.
+3. Run the workflow `Release` with TOOL and `publish`. It tags `TOOL-vVERSION` and publishes the packages that CI has tested.
