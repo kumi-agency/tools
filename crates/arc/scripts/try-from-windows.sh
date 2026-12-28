@@ -29,15 +29,15 @@ for node in win unix; do
   call run -n $node --detach-after 0 -- ping -n 1 127.0.0.1; is "$node: in the background" 75 "$code"
   call stop $node --all
   mkdir -p p/src; echo one > p/src/a; printf '#!/bin/sh\necho ran\n' > p/run.sh
-  call push p $node:proj; is "$node: push" 0 "$code"; echo "$out"
-  call push p $node:proj; has "$node: nothing the second time" "sent 0 files" "$out"
-  call pull $node:proj/src/a back-$node; is "$node: pull" 0 "$code"
+  call push p $node:from-windows/proj; is "$node: push" 0 "$code"; echo "$out"
+  call push p $node:from-windows/proj; has "$node: nothing the second time" "sent 0 files" "$out"
+  call pull $node:from-windows/proj/src/a back-$node; is "$node: pull" 0 "$code"
   is "$node: the same" one "$(cat back-$node)"
   head -c 30000000 /dev/urandom > big
-  call push big $node:big; is "$node: a large file" 0 "$code"; echo "$out"
-  call pull $node:big big-$node; cmp big big-$node && ok "$node: it comes back" || bad "$node: it comes back"
+  call push big $node:from-windows/big; is "$node: a large file" 0 "$code"; echo "$out"
+  call pull $node:from-windows/big big-$node; cmp big big-$node && ok "$node: it comes back" || bad "$node: it comes back"
 done
-call run -n unix -C proj -- ./run.sh; is "a script can be run there" 0 "$code"; has "its output" ran "$out"
+call run -n unix -C from-windows/proj -- ./run.sh; is "a script can be run there" 0 "$code"; has "its output" ran "$out"
 call run -n unix --detach-after 0 --shell 'sleep 6; echo finished; exit 3'; is "a job goes on" 75 "$code"
 number=$(echo "$out" | grep -o 'unix#[0-9]*' | head -1)
 call wait "$number"; is "its exit code" 3 "$code"; has "its output" finished "$out"

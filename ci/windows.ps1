@@ -39,6 +39,7 @@ cp '$((wsl -d box -- wslpath -a ($keys -replace '\\','/')).Trim())/id_ed25519' /
 chmod 700 /root/.ssh /usr/local/bin/arc /root/try-windows.sh
 chmod 600 /root/.ssh/id_ed25519
 ssh-keygen -qA
+sed -i 's/^AllowTcpForwarding no/AllowTcpForwarding yes/' /etc/ssh/sshd_config
 ssh-keygen -y -f /root/.ssh/id_ed25519 > /root/.ssh/authorized_keys
 ssh-keyscan localhost > /root/.ssh/known_hosts
 cat > /root/try.sh <<'END'

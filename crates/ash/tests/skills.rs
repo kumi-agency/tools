@@ -240,7 +240,11 @@ fn every_example_works() {
     for (name, text) in texts {
         let workspace = project();
         for example in examples(&text) {
-            let is_for_sh = example.contains(" --shell '");
+            let is_for_sh = example.contains(" --shell 'for ");
+            let example = match cfg!(windows) {
+                true => example.replace("; exec sleep 600", " && aid sleep 60000"),
+                false => example,
+            };
             if example.contains("SKILL.md")
                 || cfg!(windows) && is_for_sh
                 || !done.insert(example.clone())
