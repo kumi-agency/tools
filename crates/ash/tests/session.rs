@@ -6,7 +6,7 @@ use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{Output, Workspace, all_gone, finish, is_running};
+use common::{LEFT, Output, Workspace, all_gone, finish, is_running};
 use serde_json::Value;
 
 fn run_with(workspace: &Workspace, env: &[(&str, &str)], args: &[&str]) -> Output {
@@ -402,7 +402,7 @@ fn the_end_leaves_nothing() {
     assert!(
         output
             .out
-            .contains("left running in the background: 1 process"),
+            .contains(&format!("left running in the background: {LEFT}")),
         "{}",
         output.out
     );
@@ -410,7 +410,7 @@ fn the_end_leaves_nothing() {
     assert!(processes.iter().all(is_running));
     let status = workspace.run(&["status"]).out;
     assert!(
-        status.contains("\nleft:  #4 a 1 process (pgid "),
+        status.contains(&format!("\nleft:  #4 a {LEFT} (pgid ")),
         "{status}"
     );
 
@@ -594,8 +594,10 @@ fn a_process_with_a_used_number_is_left_alone() {
     let record = workspace.session().join("runs").join("1.json");
     let text = std::fs::read(&record).unwrap();
     let mut changed: Value = serde_json::from_slice(&text).unwrap();
-    let member = &mut changed["left"][0]["members"][0]["start_time"];
-    *member = (member.as_u64().unwrap() + 1).into();
+    for member in changed["left"][0]["members"].as_array_mut().unwrap() {
+        let start = member["start_time"].as_u64().unwrap();
+        member["start_time"] = (start + 1).into();
+    }
     changed["left"][0]["supervisor"]["pid"] = 1.into();
     std::fs::write(&record, changed.to_string()).unwrap();
     assert!(!workspace.run(&["status"]).out.contains("left:"));

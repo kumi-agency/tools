@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use common::finish;
-use common::{Output, Workspace, all_gone, is_running};
+use common::{LEFT, Output, Workspace, all_gone, is_running};
 use serde_json::Value;
 
 fn at_the_same_time<T: Send>(
@@ -190,7 +190,7 @@ fn later_descendants_end_with_the_others() {
         thread::sleep(Duration::from_millis(500));
         assert!(is_running(&processes[0]));
         let status = workspace.run(&["status"]);
-        assert!(status.out.contains("1 process"), "{}", status.out);
+        assert!(status.out.contains(LEFT), "{}", status.out);
         workspace.run(end);
         assert!(all_gone(&processes, Duration::from_secs(5)), "{end:?}");
     }

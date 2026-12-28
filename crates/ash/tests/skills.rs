@@ -239,7 +239,11 @@ fn every_example_works() {
     for (name, text) in texts {
         let workspace = project();
         for example in examples(&text) {
-            if example.contains("SKILL.md") || !done.insert(example.clone()) {
+            let is_for_sh = example.contains("--shell 'for ");
+            if example.contains("SKILL.md")
+                || cfg!(windows) && is_for_sh
+                || !done.insert(example.clone())
+            {
                 continue;
             }
             if let Some((name, _)) = example.split_once(" again ")

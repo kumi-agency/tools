@@ -42,7 +42,9 @@ build() {
   [ "$TARGET" != aarch64-unknown-linux-musl ] || return 0
   step "ash: speed" cargo test -p ash --release "${options[@]}" --test performance -- \
     --ignored --nocapture --test-threads=1
-  if [ "$TARGET" = x86_64-unknown-linux-musl ]; then step "ash: Gradle and Maven" test_builds; fi
+  case "$TARGET" in
+    x86_64-unknown-linux-musl | x86_64-pc-windows-msvc) step "ash: Gradle and Maven" test_builds ;;
+  esac
 }
 
 try_it() {

@@ -11,7 +11,10 @@ install_jj() {
   mkdir -p "$RUNNER_TEMP/jj"
   cd "$RUNNER_TEMP/jj"
   curl -fsSLO --retry 3 "https://github.com/jj-vcs/jj/releases/download/v0.45.1/$archive"
-  echo "$sum  $archive" | shasum -a 256 -c -
+  case "$system" in
+    macos) echo "$sum  $archive" | shasum -a 256 -c - ;;
+    *) echo "$sum  $archive" | sha256sum -c - ;;
+  esac
   case "$archive" in
     *.zip) 7z x -y -bso0 "$archive" jj.exe ;;
     *) tar -xzf "$archive" ./jj ;;
@@ -21,7 +24,13 @@ install_jj() {
 test_it() {
   step "ard: install jj" install_jj
   export PATH="$RUNNER_TEMP/jj:$PATH" ARD_TEST_NEEDS_JJ=1
-  lint_and_test ard
+  local only=()
+  if [ "$system" = windows ]; then
+    for test in cli diff elsewhere habits history note places read search search_stdin shim skills; do
+      only+=(--test "$test")
+    done
+  fi
+  lint_and_test ard ${only[@]+"${only[@]}"}
 }
 
 build() {

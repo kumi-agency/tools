@@ -81,7 +81,8 @@ fn a_failure_is_found_and_fixed_in_two_calls() {
     let find = example("\n## Find, change, test\n", "\n```\n");
     let find = find.split("```js\n").nth(1).unwrap();
     let found = returned(&script(&workspace, &[], find));
-    assert_eq!(found["at"]["file"], "src/lib.rs");
+    let file = found["at"]["file"].as_str().unwrap();
+    assert_eq!(file.replace('\\', "/"), "src/lib.rs");
     let text = found["at"]["text"].as_str().unwrap();
     assert!(text.contains("panicked"), "{found}");
     assert_eq!(found["failedTests"][0]["name"], "full", "{found}");
@@ -223,13 +224,9 @@ fn only_files_that_were_named_change() {
         &["--edit", "other.txt", "--edit", "lib.rs"],
         call,
     );
-    assert!(
-        error["message"]
-            .as_str()
-            .unwrap()
-            .contains("add --edit src/lib.rs"),
-        "{error}"
-    );
+    let message = error["message"].as_str().unwrap();
+    let message = message.replace('\\', "/").replace('"', "");
+    assert!(message.contains("add --edit src/lib.rs"), "{error}");
     assert_eq!(
         (workspace.text("src/lib.rs"), workspace.text("other.txt")),
         before

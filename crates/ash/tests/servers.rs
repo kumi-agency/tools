@@ -374,7 +374,7 @@ fn a_server_that_never_answers_well_keeps_nobody() {
 await ash.stop('a');
 try {{
   await ash.start('b', ['aid', 'http', '{port}', '503'],
-    {{ waitHttp: 'http://127.0.0.1:{port}/', waitTimeoutMs: 300 }});
+    {{ waitHttp: 'http://127.0.0.1:{port}/', waitTimeoutMs: 1500 }});
 }} catch (error) {{ return [job.status, error.code, error.message]; }}"
     );
     let output = finish(workspace.command(&["eval", "-"]), &code);

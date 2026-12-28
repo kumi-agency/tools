@@ -1,4 +1,4 @@
-use std::ffi::c_void;
+use std::ffi::{OsString, c_void};
 use std::fs::{File, OpenOptions};
 use std::io::{self, PipeReader, PipeWriter};
 use std::os::windows::fs::OpenOptionsExt;
@@ -181,6 +181,38 @@ fn keep_names(job: &OwnedHandle, group: u32) {
     }
 }
 
+fn is_batch(program: &Path) -> bool {
+    let kind = program.extension();
+    kind.is_some_and(|kind| {
+        ["bat", "cmd"]
+            .iter()
+            .any(|one| kind.eq_ignore_ascii_case(one))
+    })
+}
+
+fn with_arg<'a>(command: &'a mut Command, arg: &OsString) -> &'a mut Command {
+    let is_expanded = |text: &&str| text.contains(|c| "*?[]{}()~@'".contains(c));
+    match arg.to_str().filter(is_expanded) {
+        Some(text) => command.raw_arg(in_quotes(text)),
+        None => command.arg(arg),
+    }
+}
+
+fn in_quotes(text: &str) -> String {
+    let mut quoted = String::from("\"");
+    let mut slashes = 0;
+    for c in text.chars() {
+        if c == '"' {
+            quoted.extend(std::iter::repeat_n('\\', slashes + 1));
+        }
+        slashes = if c == '\\' { slashes + 1 } else { 0 };
+        quoted.push(c);
+    }
+    quoted.extend(std::iter::repeat_n('\\', slashes));
+    quoted.push('"');
+    quoted
+}
+
 impl Group {
     pub fn new() -> io::Result<Self> {
         Ok(Self::default())
@@ -189,7 +221,8 @@ impl Group {
     pub fn spawn(&mut self, launch: Launch) -> io::Result<Waiter> {
         let mut command = Command::new(&launch.program);
         match launch.args {
-            Args::List(args) => command.args(args),
+            Args::List(args) if is_batch(&launch.program) => command.args(args),
+            Args::List(args) => args.iter().fold(&mut command, with_arg),
             Args::Raw(line) => command.raw_arg(line),
         };
         command

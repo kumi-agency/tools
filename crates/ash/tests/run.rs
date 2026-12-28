@@ -113,6 +113,23 @@ fn arguments_arrive_as_they_are() {
 }
 
 #[test]
+fn no_program_expands_its_arguments() {
+    let workspace = Workspace::new();
+    workspace.put("one.txt", "");
+    let args = [
+        "%s\\n",
+        "*.txt",
+        "a\\b[1]",
+        "it's",
+        "{a,b}",
+        "~",
+        "[\"c\\\"]",
+    ];
+    let output = workspace.run(&[&["run", "--raw", "--", "printf"][..], &args].concat());
+    assert_eq!(output.out, args[1..].join("\n") + "\n", "{output:?}");
+}
+
+#[test]
 fn a_program_whose_path_has_spaces() {
     let workspace = Workspace::new();
     fs::create_dir(workspace.path("with space")).unwrap();

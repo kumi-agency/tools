@@ -264,6 +264,11 @@ pub fn all_gone(processes: &[Identity], limit: Duration) -> bool {
     true
 }
 
+pub const LEFT: &str = if cfg!(windows) {
+    "2 processes"
+} else {
+    "1 process"
+};
 pub const INTERRUPT: i32 = 2;
 pub const KILL: i32 = 9;
 pub const TERMINATE: i32 = 15;

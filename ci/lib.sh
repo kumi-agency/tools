@@ -40,8 +40,10 @@ version_of() {
 }
 
 lint_and_test() {
-  step "$1: clippy for $TARGET" cargo clippy -p "$1" "${options[@]}" --all-targets -- -D warnings
-  step "$1: tests on $TARGET" cargo test -p "$1" "${options[@]}" --no-fail-fast
+  local tool=$1
+  shift
+  step "$tool: clippy for $TARGET" cargo clippy -p "$tool" "${options[@]}" --all-targets -- -D warnings
+  step "$tool: tests on $TARGET" cargo test -p "$tool" "${options[@]}" --no-fail-fast "$@"
 }
 
 provide() {

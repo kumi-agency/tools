@@ -438,6 +438,7 @@ fn the_whole_output_has_groups_too() {
 
 fn start(bench: &Bench, args: &[&str]) -> Child {
     let mut command = bench.command(args);
+    common::can_be_stopped(&mut command);
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     command.spawn().unwrap()
 }

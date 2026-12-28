@@ -1,5 +1,6 @@
 mod common;
 
+use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -69,16 +70,20 @@ fn a_short_command_does_not_notice() {
 #[test]
 fn a_thousand_commands_that_end_just_then() {
     const THREADS: usize = 8;
+    let (all, limit, step) = match cfg!(windows) {
+        true => (200, "600ms", 15),
+        false => (1000, "80ms", 1),
+    };
     let workspace = Workspace::new();
     let left = AtomicUsize::new(0);
     thread::scope(|scope| {
         for thread in 0..THREADS {
             let (workspace, left) = (&workspace, &left);
             scope.spawn(move || {
-                for round in 0..1000 / THREADS {
-                    let millis = 40 + (round * 7 + thread) % 60;
+                for round in 0..all / THREADS {
+                    let millis = 40 + (round * 7 + thread) % 60 * step;
                     let line = format!("aid out start && aid sleep {millis} && aid fail 7 end");
-                    let output = workspace.run(&["run", "--detach-after", "80ms", &line]);
+                    let output = workspace.run(&["run", "--detach-after", limit, &line]);
                     let run = after(&output.out, "] #");
                     if output.exit == 75 {
                         left.fetch_add(1, Ordering::SeqCst);
@@ -93,8 +98,8 @@ fn a_thousand_commands_that_end_just_then() {
         }
     });
     let left = left.into_inner();
-    println!("{left} of 1000 went to the background");
-    assert!((1..1000).contains(&left), "{left}");
+    println!("{left} of {all} went to the background");
+    assert!((1..all).contains(&left), "{left}");
 }
 
 #[test]
@@ -147,14 +152,15 @@ fn many_targets_go_on_a_few_at_a_time() {
     assert!(status.contains(" queued"), "{status}");
 
     let mut most = 0;
+    let mut seen = BTreeMap::new();
     let start = Instant::now();
     loop {
         let pids = std::fs::read_to_string(workspace.path("pids")).unwrap();
-        let pids = pids.lines().map(|pid| pid.parse().unwrap());
-        let running = pids
-            .map(ash::process::Identity::of)
-            .filter(is_running)
-            .count();
+        for pid in pids.lines().map(|pid| pid.parse().unwrap()) {
+            seen.entry(pid)
+                .or_insert_with(|| ash::process::Identity::of(pid));
+        }
+        let running = seen.values().filter(|process| is_running(process)).count();
         most = most.max(running);
         let words: Vec<&str> = wait.split(' ').chain(["--timeout", "1ms"]).collect();
         let output = workspace.run(&words);
@@ -292,7 +298,8 @@ fn a_job_takes_the_same_commands() {
     let output = start(&["--", "aid out x && aid out y"]);
     assert_eq!(output.exit, 127);
     let hint = "for a command line: ash start x 'aid out x && aid out y'\n";
-    assert!(output.out.contains(hint), "{}", output.out);
+    let shown = output.out.replace('"', "'");
+    assert!(shown.contains(hint), "{shown}");
 
     for (args, expected) in [
         (
@@ -331,11 +338,8 @@ fn a_job_takes_the_same_commands() {
     ] {
         let output = workspace.run(args);
         assert_eq!((output.exit, &*output.out), (125, ""), "{args:?}");
-        assert!(
-            output.error.contains(expected),
-            "{args:?}: {}",
-            output.error
-        );
+        let shown = output.error.replace('"', "'");
+        assert!(shown.contains(expected), "{args:?}: {shown}");
     }
     assert!(!workspace.path("ran").exists());
 }

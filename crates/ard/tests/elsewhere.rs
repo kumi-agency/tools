@@ -485,7 +485,11 @@ fn a_name_stands_for_its_directory() {
             .contains("of_web")
     );
     let output = caller.ard(&["@web", "log", "-n", "1"]);
-    assert!(output.contains("\nnext: ard @web log "), "{output}");
+    let web = if cfg!(windows) { "\"@web\"" } else { "@web" };
+    assert!(
+        output.contains(&format!("\nnext: ard {web} log ")),
+        "{output}"
+    );
     assert!(caller.follow(&output, "next: ").contains(" First of web"));
 
     let output = caller.ard(&[

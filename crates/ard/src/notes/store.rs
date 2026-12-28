@@ -118,7 +118,10 @@ impl Store {
                 create_folder(folder)?;
                 hide_folder(folder)?;
             }
-            let lock = open(&self.folder.join("lock"), File::options().append(true))?;
+            let lock = open(
+                &self.folder.join("lock"),
+                File::options().read(true).append(true),
+            )?;
             lock.lock()?;
             Ok(lock)
         };
