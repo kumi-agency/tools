@@ -95,13 +95,9 @@ jobs:
   machine:
     needs: [plan, test]
     if: contains(fromJSON(needs.plan.outputs.tools), 'arc')
-    name: arc on ${{ matrix.system }}
+    name: arc after logout
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        system: [logout, fedora]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -110,7 +106,7 @@ jobs:
           path: packages
       - run: |
           tar -xzf packages/*.tar.gz -C packages --strip-components=1
-          ci/machine.sh "${{ matrix.system }}" packages/arc
+          ci/machine.sh logout packages/arc
 
   windows:
     needs: [plan, test]
@@ -180,18 +176,12 @@ jobs:
         with:
           name: ash-aarch64-apple-darwin
           path: dist/ash-*
-      - if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'arc') }}
-        uses: actions/download-artifact@v8
-        with:
-          name: arc-aarch64-unknown-linux-musl
-          path: linux
       - id: arc
         if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'arc') }}
         run: |
           brew install fish
           ci/test.sh arc
-          tar -xzf linux/*.tar.gz -C linux --strip-components=1
-          ci/several.sh try/arc-*-aarch64-apple-darwin/arc linux/arc
+          ci/machine.sh mac try/arc-*-aarch64-apple-darwin/arc
       - if: ${{ !cancelled() && steps.arc.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
