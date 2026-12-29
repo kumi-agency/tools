@@ -10,12 +10,15 @@ import sys
 import uuid
 from pathlib import Path
 
+import session
 from tasks import FIRST, SAFE, TASKS, THEN
 
 ROOT = Path(os.environ.get("BENCH_DIR", "~/.cache/agent-tools-bench")).expanduser()
 PACKAGES = ["pytest==8.4.2", "freezegun==1.5.5"]
 FIELDS = ["run", "new_tokens", "output_tokens", "turns", "seconds", "dollars", "wrong"]
-ARMS = {"plain": ["bug", "rename", "node"], "guide": ["bug", "rename", "node"]}
+TASKS = {**TASKS, "session": (session.make, session.PROMPT, session.check)}
+WITH_NODE = ["node", "session"]
+ARMS = {arm: ["bug", "rename", "rust", *WITH_NODE] for arm in ("plain", "guide")}
 CUTS = {"cut": ["long"], "handover": ["long"]}
 HOOK = [{"hooks": [{"type": "command", "command": "ash handover --hook"}]}]
 HOOKS = {"hooks": {"SessionStart": HOOK}}
@@ -47,17 +50,18 @@ def prompt(run, node):
     texts += [FIRST] if task == "long" else []
     texts.append(SAFE.format(**names))
     if arm != "plain":
-        known = f"\n\n`arc` knows {node} as a node." if task == "node" else ""
+        known = f"\n\n`arc` knows {node} as a node." if task in WITH_NODE else ""
         texts.append(guide() + known)
     return "\n\n".join(texts)
 
 
-def make(run):
+def make(run, node=None):
     target = ROOT / "runs" / run
     if target.exists():
         shutil.rmtree(target)
     target.mkdir(parents=True)
-    TASKS[parts(run)[0]][0](target, ROOT)
+    task = parts(run)[0]
+    TASKS[task][0](target, ROOT, *([node] if task == "session" else []))
     return target
 
 
@@ -98,8 +102,16 @@ def claude(run, text, *options):
 
 
 def measure(run, node, options):
-    make(run)
-    if parts(run)[0] != "long":
+    make(run, node)
+    task = parts(run)[0]
+    if task == "session":
+        name = str(uuid.uuid4())
+        first = claude(run, prompt(run, node), "--session-id", name, *options)
+        claude(run, "/compact", "--resume", name, *options)
+        session.go_on(ROOT / "runs" / run)
+        row = claude(run, session.GO_ON, "--resume", name, *options)
+        row = {**row, **{key: first[key] + row[key] for key in FIELDS[1:-1]}}
+    elif task != "long":
         row = claude(run, prompt(run, node), "--no-session-persistence", *options)
     else:
         name = str(uuid.uuid4())
@@ -128,7 +140,8 @@ def table(path):
     print("| task | arm | runs | right | new tokens | turns | seconds |")
     print("| --- | --- | --- | --- | --- | --- | --- |")
     for (task, arm), rows in sorted(cells.items()):
-        middle = [round(statistics.median(float(r[f]) for r in rows)) for f in ("new_tokens", "turns", "seconds")]
+        known = [[float(r[f]) for r in rows if r[f]] for f in ("new_tokens", "turns", "seconds")]
+        middle = [round(statistics.median(values)) if values else "" for values in known]
         right = sum(not row["wrong"] for row in rows)
         print("|", " | ".join(str(one) for one in (task, arm, len(rows), right, *middle)), "|")
 
@@ -138,7 +151,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("make", "check", "run", "table"):
         one = commands.add_parser(name)
-        one.add_argument("--node", help="a machine for the task `node`: the same name for ssh and arc")
+        one.add_argument("--node", help="a machine for the tasks `node` and `session`: the same name for ssh and arc")
         if name in ("make", "check"):
             one.add_argument("runs", nargs="+", metavar="TASK-ARM-N")
         if name == "run":
@@ -153,7 +166,7 @@ def main():
         prepared()
     if args.command == "make":
         for run in args.runs:
-            make(run)
+            make(run, args.node)
             print(prompt(run, args.node))
     elif args.command == "check":
         wrong = {run: check(run, args.node) for run in args.runs}
@@ -169,7 +182,7 @@ def main():
             for number in range(1, args.times + 1)
             for arm in args.arms.split(",")
             for task in known[arm]
-            if task != "node" or args.node
+            if task not in WITH_NODE or args.node
         ]
         options = ["--model", args.model] if args.model else []
         ROOT.mkdir(parents=True, exist_ok=True)

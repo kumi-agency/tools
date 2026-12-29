@@ -57,8 +57,10 @@ python3 bench/bench.py run --times 3 --node NODE    # without --node, not on ano
 python3 bench/bench.py table bench/results/0.3.0.csv
 ```
 
-- `plain` and `guide` do `bug`, `rename` and `node`. `cut` and `handover` go on with `long` after a compaction, without and with the hook.
+- `plain` and `guide` do `bug`, `rename`, `rust`, `node` and `session`: eight steps on two machines, with a compaction in the middle. `cut` and `handover` go on with `long` after a compaction, without and with the hook.
 - In `0.3.0.csv`, `draft` is an earlier wording of the guide, and `short` a summary that leaves out what `ash handover` shows. Its runs were subagents, and both arms of `long` went on from the same summaries.
+- `tried.csv` has two changes that saved nothing against 0.3.0 (`guide`) and were dropped: a failure of `ash` that brings the function an error names (`function`), and that with `arc run --push DIR` (`push`). Its runs were subagents, too, and `session` went on from a written summary.
+- What saves nothing is dropped.
 - Before a release that changes the guide or an output, run it and add `bench/results/VERSION.csv`.
 
 ## Release

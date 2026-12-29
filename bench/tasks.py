@@ -8,20 +8,26 @@ import urllib.request
 from textwrap import dedent
 
 PYPI = "https://files.pythonhosted.org/packages/"
+CRATES = "https://static.crates.io/crates/"
 SEEDS = {
     "click": (
-        "3d/fa/656b739db8587d7b5dfa22e22ed02566950fbfbcdc20311993483657a5c0/click-8.3.1.tar.gz",
+        PYPI + "3d/fa/656b739db8587d7b5dfa22e22ed02566950fbfbcdc20311993483657a5c0/click-8.3.1.tar.gz",
         "12ff4785d337a1bb490bb7e9c2b1ee5da3112e94a8622f26a6c77f5d2fc6842a",
     ),
     "itsdangerous": (
-        "9c/cb/8ac0172223afbccb63986cc25049b154ecfb5e85932587206f42317be31d/itsdangerous-2.2.0.tar.gz",
+        PYPI + "9c/cb/8ac0172223afbccb63986cc25049b154ecfb5e85932587206f42317be31d/itsdangerous-2.2.0.tar.gz",
         "e0050c0b7da1eea53ffaf149c0cfbb5c6e2e2b69c4bef22c81fa6eb73e5f6173",
+    ),
+    "textwrap": (
+        CRATES + "textwrap/textwrap-0.16.2.crate",
+        "c13547615a44dc9c452a8a534638acdf07120d4b6847c8178705da06306a3057",
     ),
 }
 IGNORED = "__pycache__/\n.pytest_cache/\n"
 PYTEST = "python3 -m pytest -q -p no:cacheprovider"
 LIB_TEST = f"PYTHONPATH=src {PYTEST}"
-SAFE = "Stay inside {dir}, start no other agent and commit nothing. Report in at most 3 lines."
+SAFE = """Stay inside {dir}, with your own files in {dir}/tmp, start no other agent and commit nothing. \
+Report in at most 3 lines."""
 
 BUG = """The test suite of the repository {dir}/click fails: `cd {dir}/click && PYTHONPATH=src python3 -m pytest -q`. \
 Find the causes in src/, fix them there without changing any test, and make the whole suite pass."""
@@ -36,6 +42,9 @@ NODE = """The project {dir}/ledger passes `./check.sh` on this machine, but the 
 `{node}`, which `ssh {node}` reaches without a password. Put the project into `work/{run}` in the home directory \
 there. Find the reason, fix it in {dir}/ledger without changing tests or check.sh, and make `./check.sh` pass on both \
 machines. Then bring the `build/report.json` that {node} has written back to {dir}/ledger/{node}-report.json."""
+RUST = """The test suite of the crate {dir}/textwrap fails: `cd {dir}/textwrap && cargo test --offline --lib`. \
+Find the causes in src/, fix them there without changing any test (they are in `mod tests` of the same files), and \
+make the whole suite pass."""
 LONG = """The work has five steps.
 1. The test suite of {dir}/click fails: `PYTHONPATH=src python3 -m pytest -q`. Fix the causes in src/, change no test.
 2. {dir}/lib-next is a jj workspace of a library. {dir}/lib is another workspace of it, in which a colleague works, so \
@@ -206,7 +215,7 @@ def seed(name, root):
     path, digest = SEEDS[name]
     target = root / "seeds" / name
     if not target.exists():
-        data = urllib.request.urlopen(PYPI + path).read()
+        data = urllib.request.urlopen(path).read()
         if hashlib.sha256(data).hexdigest() != digest:
             raise SystemExit(f"{name}: unexpected contents")
         archive = target.with_suffix(".tar.gz")
@@ -250,6 +259,28 @@ def make_bug(target, root):
     repository(click)
 
 
+def make_rust(target, root):
+    crate = target / "textwrap"
+    shutil.copytree(seed("textwrap", root), crate)
+    shutil.rmtree(crate / "tests")
+    for name in ("Cargo.lock", "Cargo.toml.orig"):
+        (crate / name).unlink()
+    package = '[package]\nname = "textwrap"\nversion = "0.16.2"\nedition = "2021"\n'
+    lint = '\n[lints.rust.unexpected_cfgs]\nlevel = "allow"\npriority = 0\n'
+    (crate / "Cargo.toml").write_text(package + lint)
+    source = crate / "src"
+    for name, start in (("core.rs", "unic_emoji_char"), ("word_separators.rs", "termion")):
+        text = (source / name).read_text()
+        at = text.rindex("    #[test]", 0, text.index(start))
+        end = text.find("    #[test]", at + 10)
+        (source / name).write_text(text[:at] + text[end if end > 0 else text.rindex("}") :])
+    longer = "if prefix.len() {} options.subsequent_indent.len() {{"
+    broken(source / "refill.rs", longer.format("<"), longer.format(">"))
+    broken(source / "core.rs", " offset = idx;\n", " offset = idx + 1;\n")
+    broken(source / "indentation.rs", "whitespace_idx < line.len() && whitespace_idx < prefix", "whitespace_idx < prefix")
+    repository(crate, "target/\nCargo.lock\n")
+
+
 def make_rename(target, root):
     lib = target / "lib"
     shutil.copytree(seed("itsdangerous", root), lib)
@@ -286,6 +317,16 @@ def same(cwd, *paths):
 def check_bug(target, _):
     click = target / "click"
     return same(click, "tests") + passes(LIB_TEST, click)
+
+
+def check_rust(target, _):
+    crate = target / "textwrap"
+    wrong = passes("cargo test --offline --lib", crate)
+    for file in sorted((crate / "src").glob("*.rs")):
+        before = do(f"git show HEAD:src/{file.name}", crate)
+        tests = [text.partition("mod tests {")[2] for text in (before, file.read_text())]
+        wrong += [] if tests[0] == tests[1] else [f"changed tests in {file.name}"]
+    return wrong
 
 
 def check_rename(target, _, exact=False):
@@ -345,6 +386,7 @@ def check_long(target, _):
 TASKS = {
     "bug": (make_bug, BUG, check_bug),
     "rename": (make_rename, RENAME, check_rename),
+    "rust": (make_rust, RUST, check_rust),
     "node": (make_node, NODE, check_node),
     "long": (make_long, LONG, check_long),
 }
