@@ -1,8 +1,3 @@
----
-name: aed-replace
-description: Replaces one short text in one or more files with aed replace, given as arguments. Use it instead of sed -i for a single replacement on one line, or for a name that changes everywhere in the files you list.
----
-
 # aed replace
 
 ```sh

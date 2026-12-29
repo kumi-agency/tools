@@ -5,7 +5,7 @@ Reads and searches code, history, documents and logs within a character budget, 
 ## Install
 
 ```sh
-version=0.2.0
+version=0.3.0
 case "$(uname -sm)" in
   "Darwin arm64") target=aarch64-apple-darwin ;;
   "Linux x86_64") target=x86_64-unknown-linux-musl ;;
@@ -17,16 +17,16 @@ curl -fsSL -O "$url/$name.tar.gz" -O "$url/SHA256SUMS" &&
   grep " $name.tar.gz" SHA256SUMS > SUM &&
   { sha256sum -c SUM || shasum -a 256 -c SUM; } &&
   tar -xzf "$name.tar.gz" &&
-  mkdir -p ~/.local/bin ~/.claude/skills/ard &&
+  mkdir -p ~/.local/bin ~/.claude/skills/agent-tools &&
   mv "$name/ard" ~/.local/bin/ &&
-  ~/.local/bin/ard --help > ~/.claude/skills/ard/SKILL.md
+  ~/.local/bin/ard skills guide > ~/.claude/skills/agent-tools/SKILL.md
 ```
 
-macOS on Apple silicon, Linux on x86_64 and aarch64. Windows on x86_64: `ard-0.2.0-x86_64-pc-windows-msvc.zip`.
+macOS on Apple silicon, Linux on x86_64 and aarch64. Windows on x86_64: `ard-0.3.0-x86_64-pc-windows-msvc.zip`.
 
 ## Use
 
-`ard --help`, then `ard skills COMMAND` for everything about one command.
+`ard skills guide` is a short skill for all of these tools that are installed. More: `ard --help`, then `ard skills COMMAND`.
 
 ## License
 

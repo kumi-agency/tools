@@ -107,6 +107,9 @@ pub enum Subcommand {
         #[arg(long, hide = true, conflicts_with = "delete_logs")]
         keep_logs: bool,
     },
+    #[command(about = "Print where the work stands, for whoever goes on with it")]
+    #[command(override_usage = "ash handover [OPTIONS] [TEXT]")]
+    Handover(HandoverArgs),
     #[command(about = "Show how much of what commands have printed was shown")]
     #[command(override_usage = "ash stats [OPTIONS]")]
     Stats,
@@ -134,6 +137,7 @@ impl Subcommand {
             Self::Bind(_) => "bind",
             Self::Unbind { .. } => "unbind",
             Self::End { .. } => "end",
+            Self::Handover(_) => "handover",
             Self::Stats => "stats",
             Self::Skills { .. } => "skills",
         }
@@ -383,6 +387,18 @@ pub struct RestartArgs {
     #[arg(help = "The name or the number of the job, as in `ash restart api-srv`")]
     #[arg(value_name = "JOB", value_parser = Id::parse)]
     pub job: Option<Id>,
+}
+
+#[derive(clap::Args)]
+pub struct HandoverArgs {
+    #[arg(
+        help = "What comes next, in your words, instead of the text before; - reads it from standard input"
+    )]
+    pub text: Option<String>,
+
+    #[arg(help = "Answer a hook of Claude Code, whose input is on standard input")]
+    #[arg(long, conflicts_with = "text")]
+    pub hook: bool,
 }
 
 #[derive(clap::Args)]

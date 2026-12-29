@@ -1,11 +1,11 @@
 use ard::model::{Error, ErrorCode};
-use ard::similar;
+use ard::{guide, similar};
 use clap::{Arg, Command, CommandFactory};
 use serde::Serialize;
 
 use crate::{Cli, PLANNED};
 
-const SKILLS: [(&str, &str); 14] = [
+const SKILLS: [(&str, &str); 15] = [
     ("ard", include_str!("skills/ard.md")),
     ("read", include_str!("skills/read.md")),
     ("outline", include_str!("skills/outline.md")),
@@ -20,6 +20,7 @@ const SKILLS: [(&str, &str); 14] = [
     ("shims", include_str!("skills/shims.md")),
     ("exec", include_str!("skills/exec.md")),
     ("env", include_str!("skills/env.md")),
+    ("rules", include_str!("skills/rules.md")),
 ];
 
 const OPTIONS: &str = "{{options}}";
@@ -44,6 +45,13 @@ pub fn find(command: Option<&str>) -> Result<Skill, Error> {
     let Some(name) = command else {
         return Ok(of(None));
     };
+    if name == guide::NAME {
+        let guide = guide::guide("ard");
+        return Ok(Skill {
+            topic: guide.topic,
+            text: guide.text,
+        });
+    }
     if topics()
         .chain(["skills", "help"])
         .any(|topic| topic == name)
@@ -69,7 +77,7 @@ fn options(topic: &str) -> String {
     let mut command = command.cloned().unwrap_or(cli);
     let is_global = |arg: &&Arg| arg.is_global_set();
     let mut lines = Vec::new();
-    if topic != "ard" {
+    if !["ard", "rules"].contains(&topic) {
         for inner in command.get_subcommands_mut() {
             lines.extend([usage(inner), String::new()]);
             let own = listed(inner).filter(|arg| !is_global(arg));

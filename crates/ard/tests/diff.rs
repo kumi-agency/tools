@@ -983,3 +983,51 @@ fn a_shared_repository_takes_revisions_of_both() {
     assert_eq!(merge["data"]["vcs"], "jj");
     assert_eq!(files(&merge), [("on top.txt", "added", vec![])]);
 }
+
+#[test]
+fn a_rename_is_one_line() {
+    let repo = Repo::git("rename");
+    let old = "fn old() {}\nfn b() {\n    old();\n}\n";
+    let new = old.replace("old", "new");
+    repo.write("a.rs", old);
+    repo.write("b.rs", format!("{old}fn c() {{\n    x(1);\n}}\n"));
+    repo.write("kept.rs", old);
+    repo.write("taken.rs", format!("fn new() {{}}\n{old}"));
+    repo.write("flags", "a = true\nb = true\nc = true\n");
+    repo.commit();
+    repo.write("a.rs", &new);
+    repo.write("b.rs", format!("{new}fn c() {{\n    x(2);\n}}\n"));
+    let shown = repo.diff(&[]);
+    assert_eq!(
+        shown,
+        "uncommitted changes | 2 files, +5 -5\n\
+         renamed old to new, 4 lines left out: a.rs 2, b.rs 2\n\
+         b.rs | +3 -3 | 2 lines renamed\n\
+         @@ function c\n4\t}\n5\tfn c() {\n6-\t    x(1);\n6+\t    x(2);\n7\t}\n\
+         with all renamed lines: ard diff --full\n"
+    );
+    let full = repo.diff(&["--full"]);
+    assert!(!full.contains("renamed"), "{full}");
+    assert!(full.contains("\na.rs | +2 -2\n"), "{full}");
+    let one = repo.diff(&["a.rs"]);
+    assert!(one.contains("\n1-\tfn old() {}\n"), "{one}");
+    let stat = repo.diff(&["--stat"]);
+    assert!(
+        stat.contains(", and 1 with nothing but the rename | overview\n"),
+        "{stat}"
+    );
+    assert!(stat.contains(" | b.rs | 2 lines renamed | c\n"), "{stat}");
+    let json = repo.json(&[]);
+    assert_eq!(json["data"]["files"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        json["data"]["renames"],
+        json!([{"old": "old", "new": "new", "lines": 4, "files": [["a.rs", 2], ["b.rs", 2]]}])
+    );
+
+    repo.commit();
+    repo.write("kept.rs", format!("{new}fn d() {{ old() }}\n"));
+    repo.write("taken.rs", format!("fn new() {{}}\n{new}"));
+    repo.write("flags", "a = false\nb = false\nc = false\n");
+    let shown = repo.diff(&[]);
+    assert!(!shown.contains("renamed"), "{shown}");
+}

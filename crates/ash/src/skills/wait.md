@@ -1,8 +1,3 @@
----
-name: ash-wait
-description: Waits for commands that run in the background and prints their output and exit code as ash run would have done, with ash wait. Use it after ash run has ended with exit code 75, or when you need the result of a job from ash start.
----
-
 # ash wait
 
 ```sh

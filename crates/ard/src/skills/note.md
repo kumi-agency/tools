@@ -1,8 +1,3 @@
----
-name: ard-note
-description: Remembers what you concluded from code with ard note, for a function, a section or some lines, and tells later whether that text has changed. Use it when you have understood something that would take a second read, and before you read code again after your context was cut short or when you take over from another session.
----
-
 # ard note
 
 ```sh

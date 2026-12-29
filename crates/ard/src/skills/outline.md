@@ -1,8 +1,3 @@
----
-name: ard-outline
-description: Lists the files of a directory with what each defines, the functions and types of a source file, the sections of a Markdown file, or the keys of a JSON, YAML or TOML file, each with its lines, using ard outline. Use it instead of ls, find, tree or wc in a repository that you do not know, and before you read a long file.
----
-
 # ard outline
 
 ```sh

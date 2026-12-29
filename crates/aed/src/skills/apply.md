@@ -1,8 +1,3 @@
----
-name: aed-apply
-description: Makes any number of edits in one or more files with aed apply, given as exact text on standard input, all or nothing. It replaces, inserts, deletes and creates text, replaces or moves whole functions and types by name, and sets values in JSON, string catalogs and XML. Use it for every change of files that is more than one short text.
----
-
 # aed apply
 
 ```sh

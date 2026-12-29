@@ -1,8 +1,3 @@
----
-name: ard-symbol
-description: Prints functions, types and other symbols whole by their name, sections of Markdown by their heading, parts of JSON, YAML or TOML files by their key, and the function around a line, using ard symbol. Use it when you know the name of something and want its definition, or when an error names a file and a line, instead of a search followed by reading the file.
----
-
 # ard symbol
 
 ```sh

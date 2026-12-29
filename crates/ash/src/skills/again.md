@@ -1,8 +1,3 @@
----
-name: ash-again
-description: Runs an earlier command again in the same directory and with the same options, with ash again. Use it after you have changed something and want to know whether the same build or test passes now, or to start a stopped job again under its name, instead of writing the whole command once more.
----
-
 # ash again
 
 ```sh

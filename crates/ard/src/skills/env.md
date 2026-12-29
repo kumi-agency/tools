@@ -1,8 +1,3 @@
----
-name: ard-env
-description: Prints the shell commands that make sed, cat, head, tail and grep answer like ard in every bash -c, with ard env. Use it when you start an agent that runs each of its commands with bash -c and does not let you choose another command line.
----
-
 # ard env
 
 Before you start the agent, in the same shell:

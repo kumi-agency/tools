@@ -16,6 +16,7 @@ pub mod nearest;
 pub mod patch;
 pub mod plan;
 pub mod problem;
+pub mod rename;
 pub mod report;
 pub mod run;
 pub mod script;

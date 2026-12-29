@@ -44,6 +44,21 @@ fn is_beside(first: &OsStr) -> bool {
 }
 
 pub fn find(path: &Path) -> Result<Option<Named>, Problem> {
+    let found = locate(path)?;
+    match &found {
+        Some(named) if named.whole == named.directory => Err(Problem::new(
+            Code::Io,
+            format!(
+                "'@{}' is {}, which is a directory; name a file in it",
+                named.name,
+                plain(&named.directory).display()
+            ),
+        )),
+        _ => Ok(found),
+    }
+}
+
+pub fn locate(path: &Path) -> Result<Option<Named>, Problem> {
     let Some((name, rest)) = split(path) else {
         return no_name(path).map_or(Ok(None), Err);
     };
@@ -68,9 +83,6 @@ pub fn find(path: &Path) -> Result<Option<Named>, Problem> {
             format!("'@{name}' is {shown}, {why}"),
         ))
     };
-    if rest.as_os_str().is_empty() {
-        return failed("which is a directory; name a file in it");
-    }
     if rest.components().any(|part| part == Component::ParentDir) {
         return Err(Problem::usage(format!(
             "'..' cannot follow a name; '@{name}' is {shown}"

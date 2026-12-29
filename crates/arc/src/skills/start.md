@@ -1,8 +1,3 @@
----
-name: arc-start
-description: Starts a command on another machine that goes on until it is stopped, such as a server, a watcher or a training run, with arc start, and can wait until a port, an address or a line of output shows that it is ready. Use it instead of nohup, tmux, screen or COMMAND & over ssh.
----
-
 # arc start
 
 ```sh

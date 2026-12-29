@@ -1,8 +1,3 @@
----
-name: ash-restart
-description: Stops a server or another job of ash start and starts it anew with the same command, directory, variables and condition for when it is ready, with ash restart. Use it after you have changed the code or the configuration of a server that does not reload by itself.
----
-
 # ash restart
 
 ```sh

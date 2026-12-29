@@ -1,0 +1,46 @@
+# aed: what holds for all commands
+
+## Files in another repository
+
+```sh
+aed replace 'old' 'new' @lib/src/a.rs    # after: ash bind lib ../lib
+aed apply ../lib/src/a.rs --root .. <<'AED'
+```
+
+Only files in and below the current directory can be changed, or that of `--root` instead. A name
+that `ash bind` or `ard bind` has given to a directory, such as `@lib`, needs no `--root`. It
+works everywhere, also in `@@ file` and `@@ move`, but not for `@lib/../x` or a link that leads
+out of `@lib`. Names belong to one session. An unknown one is an error, never a new directory,
+and so is one that `ash` and `ard` have for different directories. For a directory here that is
+called `@lib`, write `./@lib/a.rs`.
+
+Never changed are `.git`, `.jj` and `.env` files. Lock files and generated ones need
+`--allow-generated`.
+
+## How to work with it
+
+- Name every file on the command line. With only one, `@@ file` is not needed.
+- Always quote the word: `<<'AED'`. Then nothing in the text needs escaping.
+- Put all changes of one task into one command. All edits are matched against the files as
+  they were, so their order does not matter.
+- To move code, use `@@ move NAME`. Do not type the code again.
+- If any edit does not fit, no file is changed, and every problem is listed with what the file has
+  there. Do not send all of it again. Run the `aed retry` command that it prints, with only what was wrong.
+- Lines that start with `check:` tell what a move or a rename may leave to do, such as an import.
+- A warning of a syntax error means that the change was made and has likely broken the file.
+- `aed` cannot compute new text, such as numbers that count up. Use a script for that.
+
+Exit codes: 0 done, or nothing to change; 1 text not found; 2 mistake in the input, or a file
+that is protected or cannot be used; 3 other number of matches than expected; 4 file changed
+meanwhile; 5 writing failed, all restored; 6 writing failed, not all restored. Nothing was
+written unless it is 0 or 6.
+
+## With the other two, if they are installed
+
+- Read code and history with `ard`, change files with `aed`, build and test with `ash run`.
+- Call `ard` and `aed` directly, not through `ash run`, and do not pipe a build or test into `ard`: `ash` keeps the exit code and the whole log.
+- After a change, test in the same call: `aed apply FILE <<'AED' && ash run -- cargo test`.
+
+## Options of every command
+
+{{options}}

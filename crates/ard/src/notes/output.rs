@@ -302,6 +302,10 @@ impl List {
         }
     }
 
+    pub fn all_notes(&self) -> impl Iterator<Item = NoteData> {
+        self.all.notes.iter().map(NoteData::from)
+    }
+
     pub fn errors(&self) -> &[String] {
         &self.all.errors
     }
@@ -524,7 +528,7 @@ impl Comparison {
         };
         let new_start = with.map_or(1, |(lines, _)| lines.start);
         let patch = compare(&old, note.snapshot.start, &new, new_start);
-        let selected = lines::select(&patch, CONTEXT, |_| true);
+        let selected = lines::select(&patch, CONTEXT, |_, _| true);
         let page = match col {
             Some(col) => lines::rest_of_line(&patch, None, &selected, skip, col, config)?,
             None => {

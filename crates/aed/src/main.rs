@@ -111,6 +111,20 @@ enum Subcommand {
         #[arg(short = 'E', long = "regex")]
         regex: bool,
     },
+    #[command(about = "Rename a word in files and directories")]
+    #[command(override_usage = "aed rename [OPTIONS] OLD NEW PATH...")]
+    Rename {
+        #[arg(help = "The word to replace, wherever it stands as a whole")]
+        old: String,
+        #[arg(help = "The new word")]
+        new: String,
+        #[arg(help = "Files, and directories with all that is in them")]
+        #[arg(value_name = "PATH")]
+        paths: Vec<PathBuf>,
+        #[arg(help = "Show the new lines, without writing")]
+        #[arg(long, alias = "dry-run")]
+        preview: bool,
+    },
     #[command(about = "Print the skill of a command, or that of the whole program")]
     #[command(alias = "help")]
     Skills {
@@ -295,6 +309,8 @@ fn request(cli: Cli) -> Result<Request, (Problem, bool)> {
     let mut mark = DEFAULT_MARK.to_owned();
     let mut edits = None;
     let mut given_id = None;
+    let mut names = None;
+    let mut is_preview = false;
     let (command, files, more_files) = match cli.command {
         Subcommand::Apply(input) => {
             mark = input.mark;
@@ -366,12 +382,24 @@ fn request(cli: Cli) -> Result<Request, (Problem, bool)> {
             }]);
             (Command::Replace, files, more_files)
         }
+        Subcommand::Rename {
+            old,
+            new,
+            paths,
+            preview,
+        } => {
+            names = Some([old, new]);
+            is_preview = preview;
+            (Command::Rename, paths, Vec::new())
+        }
         Subcommand::Skills { .. } => unreachable!("it has no request"),
     };
     Ok(Request {
         command,
         id: given_id,
         files: files.into_iter().chain(more_files).collect(),
+        given: Vec::new(),
+        is_preview,
         edits,
         mark,
         root: cli.root,
@@ -379,5 +407,6 @@ fn request(cli: Cli) -> Result<Request, (Problem, bool)> {
         encoding: cli.encoding,
         max_chars,
         is_json,
+        names,
     })
 }

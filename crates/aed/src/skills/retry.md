@@ -1,8 +1,3 @@
----
-name: aed-retry
-description: Corrects the edits of an aed apply that failed and makes all of them, with aed retry and only the edit that was wrong. Use it whenever aed apply has printed that the edits are kept, instead of sending all of them again.
----
-
 # aed retry
 
 When `aed apply` fails, nothing is written, and the edits are kept. It prints the command to

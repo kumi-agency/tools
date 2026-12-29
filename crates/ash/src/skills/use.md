@@ -1,8 +1,3 @@
----
-name: ash-use
-description: Chooses the directory, and variables for it, in which the ash run commands that follow are executed, with ash use. Use it instead of cd when several commands in a row belong to the same project, and to go back to the directory before.
----
-
 # ash use
 
 ```sh

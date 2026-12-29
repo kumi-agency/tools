@@ -1,8 +1,3 @@
----
-name: aed-diff
-description: Shows with aed diff what aed apply would change, as a diff, without writing anything. Use it before a change that is large or hard to judge, or when someone wants to see a change first. It also explains the output of the other commands, as text and as JSON.
----
-
 # aed diff
 
 ```sh

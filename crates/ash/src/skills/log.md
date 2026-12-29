@@ -1,8 +1,3 @@
----
-name: ash-log
-description: Prints the output of a command that ash run has executed, as a whole, a range of lines or the last lines, with ash log. Use it whenever ash run has left out lines that you need, instead of running the command again.
----
-
 # ash log
 
 ```sh

@@ -1,8 +1,3 @@
----
-name: arc-forward
-description: Lets a port of this machine lead to a port of another one with arc forward, and keeps it open in the background. Use it instead of ssh -L to open a development server, a database or a dashboard that runs on a remote machine in local tools or a browser.
----
-
 # arc forward
 
 ```sh

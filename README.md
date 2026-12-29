@@ -1,6 +1,6 @@
 # tools
 
-Command-line tools for AI agents. The documentation is in the programs: `TOOL --help`, then `TOOL skills COMMAND`.
+Command-line tools for AI agents. The documentation is in the programs: `TOOL skills guide` for all of them, `TOOL --help`, then `TOOL skills COMMAND`.
 
 - [ard](crates/ard): read and search code, history, documents and logs
 - [aed](crates/aed): edit files by exact text

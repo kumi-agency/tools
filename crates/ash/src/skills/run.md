@@ -1,8 +1,3 @@
----
-name: ash-run
-description: Runs a command, or a command line with && and |, in one or several directories with ash run, and prints the exit code and the part of the output that matters. Use it whenever you would write cd DIR && COMMAND, run the same command in several projects, or run something that may print a lot or take long.
----
-
 # ash run
 
 ```sh

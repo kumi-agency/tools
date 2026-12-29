@@ -5,7 +5,7 @@ Edits files by exact text, all or nothing, for AI agents.
 ## Install
 
 ```sh
-version=0.2.0
+version=0.3.0
 case "$(uname -sm)" in
   "Darwin arm64") target=aarch64-apple-darwin ;;
   "Darwin x86_64") target=x86_64-apple-darwin ;;
@@ -18,16 +18,16 @@ curl -fsSL -O "$url/$name.tar.gz" -O "$url/SHA256SUMS" &&
   grep " $name.tar.gz" SHA256SUMS > SUM &&
   { sha256sum -c SUM || shasum -a 256 -c SUM; } &&
   tar -xzf "$name.tar.gz" &&
-  mkdir -p ~/.local/bin ~/.claude/skills/aed &&
+  mkdir -p ~/.local/bin ~/.claude/skills/agent-tools &&
   mv "$name/aed" ~/.local/bin/ &&
-  ~/.local/bin/aed --help > ~/.claude/skills/aed/SKILL.md
+  ~/.local/bin/aed skills guide > ~/.claude/skills/agent-tools/SKILL.md
 ```
 
-macOS and Linux on arm64 and x86_64. Windows on x86_64: `aed-0.2.0-x86_64-pc-windows-msvc.zip`.
+macOS and Linux on arm64 and x86_64. Windows on x86_64: `aed-0.3.0-x86_64-pc-windows-msvc.zip`.
 
 ## Use
 
-`aed --help`, then `aed skills COMMAND` for everything about one command.
+`aed skills guide` is a short skill for all of these tools that are installed. More: `aed --help`, then `aed skills COMMAND`.
 
 ## License
 

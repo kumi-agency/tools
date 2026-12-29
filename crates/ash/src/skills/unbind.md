@@ -1,8 +1,3 @@
----
-name: ash-unbind
-description: Takes away the short name of a directory with ash unbind. Use it when a name from ash bind is wrong or no longer needed, for example so that ash @all leaves that directory out.
----
-
 # ash unbind
 
 ```sh

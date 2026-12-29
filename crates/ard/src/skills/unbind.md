@@ -1,8 +1,3 @@
----
-name: ard-unbind
-description: Takes the short name of a directory away that ard bind has given to it. Use it when a name such as @web is no longer needed.
----
-
 # ard unbind
 
 ```sh

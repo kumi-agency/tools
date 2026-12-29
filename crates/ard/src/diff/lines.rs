@@ -86,12 +86,12 @@ pub struct Page {
 pub fn select(
     patch: &FilePatch,
     context: usize,
-    is_wanted: impl Fn(&Row) -> bool,
+    is_wanted: impl Fn(usize, &Row) -> bool,
 ) -> Vec<Selected> {
     let rows = &patch.rows;
     let mut keep = vec![false; rows.len()];
     for (index, row) in rows.iter().enumerate() {
-        if row.op == Op::Context || !is_wanted(row) {
+        if row.op == Op::Context || !is_wanted(index, row) {
             continue;
         }
         keep[index] = true;
@@ -101,11 +101,11 @@ pub fn select(
                 break;
             }
             near -= 1;
-            keep[near] |= rows[near].op == Op::Context && is_wanted(&rows[near]);
+            keep[near] |= rows[near].op == Op::Context && is_wanted(near, &rows[near]);
         }
         let after = rows.iter().enumerate().skip(index + 1).take(context);
         for (near, row) in after.take_while(|(_, row)| !row.starts_hunk) {
-            keep[near] |= row.op == Op::Context && is_wanted(row);
+            keep[near] |= row.op == Op::Context && is_wanted(near, row);
         }
     }
     let mut selected = Vec::new();

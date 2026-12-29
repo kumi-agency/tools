@@ -1,8 +1,3 @@
----
-name: ard-bind
-description: Gives a directory a short name with ard bind, such as @web, that works in every path and before every command of ard. Use it when you read code in more than one repository or worktree, instead of repeating long paths or changing the directory.
----
-
 # ard bind
 
 ```sh

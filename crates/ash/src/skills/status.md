@@ -1,8 +1,3 @@
----
-name: ash-status
-description: Shows the directory of the session, the names of directories, the jobs in the background and the last runs with ash status, or how a single job stands. Use it when you are not sure where ash run executes commands or what is still running, above all after your context was shortened.
----
-
 # ash status
 
 ```sh

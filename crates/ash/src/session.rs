@@ -47,6 +47,8 @@ pub struct State {
     pub expired: Option<Expired>,
     #[serde(default = "default_ttl_ms")]
     pub ttl_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<Words>,
     #[serde(flatten)]
     others: serde_json::Map<String, serde_json::Value>,
     #[serde(skip)]
@@ -63,6 +65,13 @@ pub struct Position {
     pub cwd_slot: Option<String>,
     #[serde(default, skip_serializing_if = "Env::is_empty")]
     pub env: Env,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Words {
+    pub text: String,
+    pub written_at_ms: u64,
+    pub before_run: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +154,7 @@ impl State {
             jobs: BTreeMap::new(),
             expired: None,
             ttl_ms: default_ttl_ms(),
+            words: None,
             others: serde_json::Map::new(),
             caller: None,
         }
@@ -260,6 +270,7 @@ impl State {
             && self.choices.is_empty()
             && self.slots.is_empty()
             && self.jobs.is_empty()
+            && self.words.is_none()
             && self.first_run == self.next_run
     }
 
@@ -445,6 +456,14 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn id_of_host(host: &str) -> String {
+        let id = format!("claude-{host}");
+        match is_valid(&id) {
+            true => id,
+            false => format!("claude-{:016x}", hash(host.as_bytes())),
+        }
+    }
+
     pub fn is_own(&self, job: &Job) -> bool {
         let Some(own) = self.caller.as_ref().map(Text::as_path) else {
             return true;
@@ -864,12 +883,7 @@ fn id(
         };
     }
     if let Some(host) = env("CLAUDE_CODE_SESSION_ID").filter(|id| !id.is_empty()) {
-        let host = host.to_string_lossy();
-        let id = format!("claude-{host}");
-        return Ok(match is_valid(&id) {
-            true => id,
-            false => format!("claude-{:016x}", hash(host.as_bytes())),
-        });
+        return Ok(Session::id_of_host(&host.to_string_lossy()));
     }
     if dir.as_os_str().is_empty() {
         let message = "the current directory is gone";

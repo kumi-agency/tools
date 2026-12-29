@@ -1,8 +1,3 @@
----
-name: arc-run
-description: Runs a command, a command line or a local script on another machine, or on several at once, with arc run, and prints the exit code and the part of the output that matters. Use it whenever you would write ssh HOST COMMAND, above all when the command may take long, may print a lot, or has quotes and other signs that a second shell would change.
----
-
 # arc run
 
 ```sh

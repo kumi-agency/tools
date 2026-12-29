@@ -26,50 +26,60 @@ fn skills() -> Vec<(String, String)> {
     let of_command = |command| (format!("ard-{command}"), printed(&["skills", command]));
     let mut skills = vec![("ard".to_owned(), printed(&["--help"]))];
     skills.extend(COMMANDS.map(of_command));
+    skills.push(("ard: what".to_owned(), printed(&["skills", "rules"])));
     skills
 }
 
 #[test]
-fn every_skill_has_the_form_of_the_specification() {
+fn every_text_has_its_form() {
     for (name, skill) in skills() {
-        let rest = skill.strip_prefix("---\nname: ").unwrap();
-        let (found, rest) = rest.split_once("\ndescription: ").unwrap();
-        let (description, body) = rest.split_once("\n---\n\n# ").unwrap();
-        assert_eq!(found, name);
-        for part in ["\n", ": ", " #"] {
-            assert!(!description.contains(part), "{name}: {part:?}");
-        }
-        assert!(description.starts_with(|first: char| first.is_ascii_uppercase()));
-        assert!(description.ends_with('.'), "{name}");
-        assert!(description.chars().count() <= 1024, "{name}");
-        assert!(description.contains("Use it "), "{name}");
-
-        assert!(body.starts_with(&name.replace('-', " ")), "{name}");
+        assert!(
+            skill.starts_with(&format!("# {}", name.replace('-', " "))),
+            "{name}"
+        );
         assert!(!skill.contains('\r') && !skill.contains("{{"), "{name}");
         assert!(skill.ends_with('\n') && !skill.ends_with("\n\n"), "{name}");
-        assert!(skill.chars().count() < 8000, "{name}");
+        let limit = if name == "ard" { 2500 } else { 8000 };
+        let length = skill.chars().count();
+        assert!(length <= limit, "{name}: {length}");
     }
+}
+
+#[test]
+fn one_guide_leads_to_all_tools() {
+    let guide = printed(&["skills", "guide"]);
+    assert!(
+        guide.starts_with("---\nname: agent-tools\ndescription: "),
+        "{guide}"
+    );
+    assert!(guide.contains("\n`ard` "), "{guide}");
+    assert!(guide.contains("`TOOL --help`"), "{guide}");
 }
 
 #[test]
 fn the_skill_of_the_program_is_short_and_leads_to_the_others() {
     let skill = printed(&["--help"]);
-    assert!(skill.chars().count() < 4500, "{}", skill.chars().count());
     for part in [
         "`ard skills COMMAND`",
+        "`ard skills rules`",
         "ard search 'open|close' src",
         "-W",
         "a.rs:10-40,80-95",
+        "`next:`",
+    ] {
+        assert!(skill.contains(part), "{part}");
+    }
+    let rules = printed(&["skills", "rules"]);
+    for part in [
         "`-N` leaves the numbers out of `read`",
         "marked `block`",
-        "`next:`",
         "2>&1 | ard",
         "build and test with `ash run`",
         "`set -o pipefail`",
         "Exit codes: 0",
         "`--max-chars N`",
     ] {
-        assert!(skill.contains(part), "{part}");
+        assert!(rules.contains(part), "{part}");
     }
     for command in COMMANDS {
         let is_named =
@@ -277,7 +287,7 @@ fn every_example_works() {
     let mut count = 0;
     for (name, skill) in skills() {
         let examples = examples(&skill);
-        assert!(!examples.is_empty(), "{name}");
+        assert!(!examples.is_empty() || name == "ard: what", "{name}");
         for example in examples {
             if example.contains(".pdf") && !cfg!(feature = "pdf") {
                 continue;

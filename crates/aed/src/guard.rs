@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
-use crate::names;
+use crate::names::{self, Named};
 use crate::problem::{Code, Problem};
 use crate::store;
 
@@ -111,9 +111,26 @@ impl Guard {
             .map_err(|problem| problem.in_file(&shown))
     }
 
+    pub fn check_directory(&self, path: &Path) -> Result<Option<PathBuf>, Problem> {
+        let shown = path.to_string_lossy().into_owned();
+        let checked = names::locate(path).and_then(|named| {
+            let whole = named.as_ref().map_or(path, |named| &named.whole);
+            if !whole.is_dir() {
+                return Ok(None);
+            }
+            self.check_name(path)?;
+            self.check_located(path, named)
+                .map(|target| Some(target.real))
+        });
+        checked.map_err(|problem| problem.in_file(&shown))
+    }
+
     fn check_shown(&self, path: &Path) -> Result<Target, Problem> {
         self.check_name(path)?;
-        let named = names::find(path)?;
+        self.check_located(path, names::find(path)?)
+    }
+
+    fn check_located(&self, path: &Path, named: Option<Named>) -> Result<Target, Problem> {
         let whole = named.as_ref().map_or(path, |named| &named.whole);
         let real = resolve(whole)?;
         self.check_name(&real)?;
@@ -179,7 +196,7 @@ impl Guard {
     }
 }
 
-fn holds_secrets(name: &str) -> bool {
+pub fn holds_secrets(name: &str) -> bool {
     const EXAMPLES: [&str; 5] = [".example", ".sample", ".template", ".dist", ".defaults"];
     let name = name.trim_end_matches('~');
     let is_env = name == ".envrc" || name.ends_with(".env") || name.starts_with(".env.");

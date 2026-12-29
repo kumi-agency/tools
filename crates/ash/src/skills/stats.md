@@ -1,8 +1,3 @@
----
-name: ash-stats
-description: Shows how many bytes commands have printed and how many of them ash has shown, with ash stats, by day and by command. Use it when somebody asks how much ash saves, or whether its limits suit the work.
----
-
 # ash stats
 
 ```sh

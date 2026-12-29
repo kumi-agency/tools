@@ -1,8 +1,3 @@
----
-name: ard-log
-description: Lists the commits of a git or jj repository, or only those that changed a file, a directory or the lines of one function, with ard log. Use it instead of git log or jj log to find out when and why something changed, or which commit to look at.
----
-
 # ard log
 
 ```sh

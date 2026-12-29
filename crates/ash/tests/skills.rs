@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use common::Workspace;
 
-const COMMANDS: [&str; 14] = [
+const COMMANDS: [&str; 15] = [
     "run", "again", "eval", "log", "start", "restart", "wait", "stop", "use", "status", "bind",
-    "unbind", "end", "stats",
+    "unbind", "handover", "end", "stats",
 ];
 
 fn printed(args: &[&str]) -> String {
@@ -20,37 +20,40 @@ fn skills() -> Vec<(String, String)> {
     let of_command = |command| (format!("ash-{command}"), printed(&["skills", command]));
     let mut skills = vec![("ash".to_owned(), printed(&["--help"]))];
     skills.extend(COMMANDS.map(of_command));
+    skills.push(("ash: what".to_owned(), printed(&["skills", "rules"])));
     skills
 }
 
 #[test]
-fn every_skill_has_the_form_of_the_specification() {
+fn every_text_has_its_form() {
     for (name, skill) in skills() {
-        let rest = skill.strip_prefix("---\nname: ").unwrap();
-        let (found, rest) = rest.split_once("\ndescription: ").unwrap();
-        let (description, body) = rest.split_once("\n---\n\n# ").unwrap();
-        assert_eq!(found, name);
-        for part in ["\n", ": ", " #"] {
-            assert!(!description.contains(part), "{name}: {part:?}");
-        }
-        assert!(description.starts_with(|first: char| first.is_ascii_uppercase()));
-        assert!(description.ends_with('.'), "{name}");
-        assert!(description.chars().count() <= 1024, "{name}");
-        assert!(description.contains("Use it "), "{name}");
-
-        assert!(body.starts_with(&name.replace('-', " ")), "{name}");
+        assert!(
+            skill.starts_with(&format!("# {}", name.replace('-', " "))),
+            "{name}"
+        );
         assert!(!skill.contains('\r') && !skill.contains("{{"), "{name}");
         assert!(skill.ends_with('\n') && !skill.ends_with("\n\n"), "{name}");
-        let limit = if name == "ash" { 4500 } else { 8000 };
+        let limit = if name == "ash" { 2500 } else { 8000 };
         let length = skill.chars().count();
         assert!(length <= limit, "{name}: {length}");
     }
 }
 
 #[test]
+fn one_guide_leads_to_all_tools() {
+    let guide = printed(&["skills", "guide"]);
+    assert!(
+        guide.starts_with("---\nname: agent-tools\ndescription: "),
+        "{guide}"
+    );
+    assert!(guide.contains("\n`ash` "), "{guide}");
+    assert!(guide.contains("`TOOL --help`"), "{guide}");
+}
+
+#[test]
 fn the_skill_of_the_program_leads_to_the_others() {
     let skill = printed(&["--help"]);
-    for part in ["`ash skills COMMAND`", "Exit codes: ", "`--max-chars N`"] {
+    for part in ["`ash skills COMMAND`", "`ash skills rules`", "Exit code 75"] {
         assert!(skill.contains(part), "{part}");
     }
     for command in COMMANDS {
@@ -65,7 +68,10 @@ fn the_three_tools_share_the_work() {
         - Call `ard` and `aed` directly, not through `ash run`, and do not pipe a build or test into \
         `ard`: `ash` keeps the exit code and the whole log.\n\
         - After a change, test in the same call: `aed apply FILE <<'AED' && ash again`.\n\n";
-    assert!(printed(&["--help"]).contains(part));
+    let rules = printed(&["skills", "rules"]);
+    for part in [part, "Exit codes: ", "`--max-chars N`"] {
+        assert!(rules.contains(part), "{part}");
+    }
 }
 
 #[test]

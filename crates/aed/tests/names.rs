@@ -176,6 +176,27 @@ fn borrowed(args: &[String]) -> Vec<&str> {
 const ADD: &str = "@@ append\nnew\n";
 
 #[test]
+fn a_rename_reaches_directories_with_a_name() {
+    let session = Session::with_ash(&[("lib", "lib")]);
+    let args = ["rename", "one", "eins", ".", "@lib"];
+    let output = session.run_in("here", &args, "");
+    assert_eq!(output.exit, 0, "{}", output.text());
+    let id = session.all.undo_id(&output);
+    let shown = format!(
+        "\na.txt: 1\n@lib/a.txt: 1 | @lib is {}\n",
+        session.whole("lib")
+    );
+    assert!(output.out.ends_with(&shown), "{}", output.out);
+    assert_eq!(session.all.text("lib/a.txt"), "eins\ntwo\n");
+    let output = session.run_in("here", &["undo", &id, "a.txt"], "");
+    let command = format!(": aed undo {id} . @lib\n");
+    assert!(output.error.ends_with(&command), "{}", output.error);
+    let output = session.run_in("here", &["undo", &id, ".", "@lib"], "");
+    assert_eq!(output.exit, 0, "{}", output.text());
+    assert_eq!(session.all.text("lib/a.txt"), "one\ntwo\n");
+}
+
+#[test]
 fn a_name_stands_for_its_directory() {
     let session = Session::with_ash(&[("lib", "lib"), ("api", "api")]);
     let lib = session.whole("lib");

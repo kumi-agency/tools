@@ -2,10 +2,11 @@ pub(crate) mod git;
 pub(crate) mod jj;
 pub(crate) mod lines;
 pub(crate) mod patch;
+mod rename;
 mod touched;
 pub(crate) mod vcs;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,6 +18,7 @@ use self::git::{MODE_SUBMODULE, exists};
 use self::jj::STALE;
 use self::lines::{Hunk, LongLines, Selected};
 use self::patch::{FilePatch, Op};
+use self::rename::Rename;
 use self::touched::{Fate, Outlines, Touched, is_part, is_source};
 use self::vcs::{Change, Resolved, Status, WHOLE_FILE, failure, usage};
 use crate::budget::{Budget, elide_middle};
@@ -39,6 +41,8 @@ const MAX_SUGGESTIONS: usize = 5;
 const MAX_DIRECTORIES: usize = 8;
 const FILES_AT_ONCE: usize = 48;
 const MIN_LINE: usize = 8;
+const MAX_COMPARED_FILES: usize = 400;
+const MAX_COMPARED_LINES: usize = 20_000;
 
 #[derive(Debug, Default)]
 pub struct Query {
@@ -46,6 +50,8 @@ pub struct Query {
     pub stat: bool,
     pub skip: usize,
     pub col: Option<usize>,
+    pub full: bool,
+    pub is_json: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -70,6 +76,8 @@ pub struct DiffData {
     pub remaining: usize,
     pub files: Vec<FileData>,
     pub directories: Vec<Directory>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub renames: Vec<Rename>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -153,6 +161,16 @@ struct Differ<'a> {
     resolved: Resolved,
     changes: Vec<Change>,
     loaded: Vec<Option<Loaded>>,
+    folded: Vec<HashSet<usize>>,
+    renames: Vec<Rename>,
+    whole: Folded,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Folded {
+    files: usize,
+    added: usize,
+    removed: usize,
 }
 
 pub fn diff(query: &Query, config: &Config) -> Result<Diff, NotFound> {
@@ -176,6 +194,9 @@ fn compare(query: &Query, config: &Config) -> Result<Diff, NotFound> {
         resolved,
         changes: Vec::new(),
         loaded: Vec::new(),
+        folded: Vec::new(),
+        renames: Vec::new(),
+        whole: Folded::default(),
     };
     let target = match &differ.resolved.file {
         Some(file) => Some(differ.resolved.places.rooted(file)?),
@@ -356,12 +377,98 @@ impl Differ<'_> {
         self.resolved.places.shown(path)
     }
 
+    fn fold(&mut self) -> Result<(), Error> {
+        let Sums { added, removed, .. } = self.sums();
+        let is_small =
+            self.changes.len() <= MAX_COMPARED_FILES && added + removed <= MAX_COMPARED_LINES;
+        if self.query.full || !is_small || added == 0 || removed == 0 {
+            return Ok(());
+        }
+        let tracked = self.changes.iter().take_while(|one| !one.is_untracked);
+        self.load(0..tracked.count())?;
+        let patches: Vec<(String, Option<&FilePatch>)> = (0..self.changes.len())
+            .map(|index| {
+                let (change, patch, _) = self.file(index);
+                (label(&self.shown_path(&change.path)), patch)
+            })
+            .collect();
+        let folded = rename::fold(&patches);
+        if folded.renames.is_empty() {
+            return Ok(());
+        }
+        self.renames = folded.renames;
+        if self.query.is_json {
+            self.resolved.options.push("--full".into());
+            return Ok(());
+        }
+        let is_whole: Vec<bool> = (0..self.changes.len())
+            .map(|index| {
+                let (change, patch, _) = self.file(index);
+                let changed = patch.map(|patch| patch.count(Op::Added) + patch.count(Op::Removed));
+                changed == Some(folded.rows[index].len())
+                    && change.status == Status::Modified
+                    && change.old_mode == change.new_mode
+                    && !change.is_conflict
+                    && !folded.rows[index].is_empty()
+            })
+            .collect();
+        let mut rows = folded.rows.into_iter();
+        let loaded = std::mem::take(&mut self.loaded);
+        let changes = std::mem::take(&mut self.changes);
+        for ((change, loaded), is_whole) in changes.into_iter().zip(loaded).zip(is_whole) {
+            let rows = rows.next().unwrap_or_default();
+            if is_whole {
+                self.whole.files += 1;
+                let (added, removed) = change.counts.unwrap_or_default();
+                self.whole.added += added;
+                self.whole.removed += removed;
+                continue;
+            }
+            self.changes.push(change);
+            self.loaded.push(loaded);
+            self.folded.push(rows);
+        }
+        Ok(())
+    }
+
+    fn renamed(&self) -> String {
+        if self.query.is_json {
+            return String::new();
+        }
+        let mut out = String::new();
+        for rename in &self.renames {
+            let files = rename.files.iter();
+            let files: Vec<String> = files
+                .map(|(path, lines)| format!("{path} {lines}"))
+                .collect();
+            let (files, more) = fit_names(&files, self.config.max_line_len.get());
+            let more = match more {
+                0 => String::new(),
+                more => format!(", and {more} more"),
+            };
+            out += &format!(
+                "renamed {} to {}, {} left out: {}{more}\n",
+                rename.old,
+                rename.new,
+                plural(rename.lines, "line"),
+                files.join(", ")
+            );
+        }
+        out
+    }
+
+    fn is_folded(&self, index: usize, row: usize) -> bool {
+        let rows = self.folded.get(index);
+        rows.is_some_and(|rows| rows.contains(&row))
+    }
+
     fn several(&mut self) -> Result<Diff, Error> {
+        self.fold()?;
         let sums = self.sums();
         let lines = self.changes.iter().filter_map(|change| change.counts);
-        let least: usize = lines
-            .map(|(added, removed)| (added + removed).saturating_mul(MIN_LINE))
-            .sum();
+        let least: usize = lines.map(|(added, removed)| added + removed).sum();
+        let left_out: usize = self.folded.iter().map(HashSet::len).sum();
+        let least = (least - left_out).saturating_mul(MIN_LINE);
         let may_fit = least <= self.config.max_chars.get();
         if self.query.stat || self.query.skip > 0 || !may_fit {
             return self.overview(sums);
@@ -397,6 +504,7 @@ impl Differ<'_> {
             remaining: 0,
             files: Vec::new(),
             directories: Vec::new(),
+            renames: self.renames.clone(),
         }
     }
 
@@ -421,7 +529,7 @@ impl Differ<'_> {
     fn whole(&mut self, sums: Sums) -> Result<Option<Diff>, Error> {
         let mut data = self.data(View::Lines, sums);
         let mut budget = Budget::new(self.config);
-        let mut body = String::new();
+        let mut body = self.renamed();
         let mut cut = CutLines::default();
         let tracked = self.changes.len() - sums.untracked;
         self.load(0..tracked)?;
@@ -432,6 +540,7 @@ impl Differ<'_> {
             let path = self.shown_path(&change.path);
             let mut cells = vec![label(&path)];
             cells.extend(counts(&file));
+            cells.extend(self.folded_note(index));
             cells.extend(self.notes(index));
             let line = cells.join(" | ");
             if budget.admit_chars(line.chars().count(), 0).is_none() {
@@ -440,7 +549,8 @@ impl Differ<'_> {
             body += &line;
             body.push('\n');
             if let Some(patch) = patch {
-                let selected = lines::select(patch, CONTEXT, |_| true);
+                let is_shown = |row: usize| !self.is_folded(index, row);
+                let selected = lines::select(patch, CONTEXT, |row, _| is_shown(row));
                 let page = lines::page(patch, outlines, &selected, 0, &mut budget, self.config);
                 if page.shown < selected.len() {
                     return Ok(None);
@@ -451,9 +561,11 @@ impl Differ<'_> {
             }
             data.files.push(file);
         }
-        data.added = data.files.iter().filter_map(|file| file.added).sum();
-        data.removed = data.files.iter().filter_map(|file| file.removed).sum();
-        let files = match self.changes.len() {
+        let added = data.files.iter().filter_map(|file| file.added);
+        data.added = self.whole.added + added.sum::<usize>();
+        let removed = data.files.iter().filter_map(|file| file.removed);
+        data.removed = self.whole.removed + removed.sum::<usize>();
+        let files = match self.changes.len() + self.whole.files {
             0 => "no changes".to_owned(),
             count => format!(
                 "{}, +{} -{}",
@@ -469,6 +581,7 @@ impl Differ<'_> {
         );
         let mut diff = Self::result(self, data, header, body);
         cut.finish(&mut diff);
+        self.offer_full(&mut diff);
         Ok(Some(diff))
     }
 
@@ -482,7 +595,10 @@ impl Differ<'_> {
         }
         let mut data = self.data(View::Overview, sums);
         let mut budget = Budget::new(self.config);
-        let mut body = String::new();
+        let mut body = match skip {
+            0 => self.renamed(),
+            _ => String::new(),
+        };
         let mut example: Option<(PathBuf, Option<String>)> = None;
         let mut read = skip;
         'files: while read < total {
@@ -495,10 +611,11 @@ impl Differ<'_> {
                 let path = self.shown_path(&change.path);
                 let mut cells = vec![format!("{:>12}", counts(&file).unwrap_or_default())];
                 cells.push(label(&path));
+                cells.extend(self.folded_note(index));
                 cells.extend(self.notes(index));
                 let mut prefix = cells.join(" | ");
                 let touched = patch.zip(outlines).map(|(patch, outlines)| {
-                    let (touched, _) = outlines.touched(patch);
+                    let (touched, _) = outlines.touched(patch, |row| !self.is_folded(index, row));
                     touched
                 });
                 let touched = touched.unwrap_or_default();
@@ -552,8 +669,17 @@ impl Differ<'_> {
         }
         let note = directories_note(&data.directories);
         let range = match data.files.len() {
-            0 => "no changes".to_owned(),
-            _ => format!("files {}-{shown} of {total}{}", skip + 1, sums.note()),
+            0 if self.whole.files == 0 => "no changes".to_owned(),
+            0 => "nothing else".to_owned(),
+            _ => format!(
+                "files {}-{shown} of {total}{}{}",
+                skip + 1,
+                sums.note(),
+                match self.whole.files {
+                    0 => String::new(),
+                    count => format!(", and {count} with nothing but the rename"),
+                }
+            ),
         };
         let header = format!(
             "{} | {range} | overview{}\n",
@@ -584,11 +710,35 @@ impl Differ<'_> {
                 diff.hints.push(hint("one symbol", file, name.clone()));
             }
         }
+        self.offer_full(&mut diff);
         Ok(diff)
+    }
+
+    fn folded_note(&self, index: usize) -> Option<String> {
+        let lines = self.folded.get(index).map_or(0, HashSet::len) / 2;
+        (lines > 0).then(|| format!("{} renamed", plural(lines, "line")))
+    }
+
+    fn offer_full(&self, diff: &mut Diff) {
+        if !self.renames.is_empty() && !self.query.is_json {
+            let mut options = vec!["--full".into()];
+            if self.query.stat {
+                options.push("--stat".into());
+            }
+            diff.hints.push(Hint {
+                label: "with all renamed lines",
+                file: self.resolved.file.clone(),
+                name: None,
+                options,
+            });
+        }
     }
 
     fn stat_and_skip(&self, skip: usize) -> Vec<OsString> {
         let mut options: Vec<OsString> = Vec::new();
+        if self.query.full {
+            options.push("--full".into());
+        }
         if self.query.stat {
             options.push("--stat".into());
         }
@@ -603,7 +753,7 @@ impl Differ<'_> {
             Language::with_symbols(&change.path)?;
             return self.one_file(None);
         };
-        let (touched, outside) = outlines.touched(patch);
+        let (touched, outside) = outlines.touched(patch, |_| true);
         let (skip, total) = (self.query.skip, touched.len());
         if skip > 0 && skip >= total {
             return Err(usage(format!(
@@ -675,7 +825,7 @@ impl Differ<'_> {
         let empty = FilePatch::default();
         let has_patch = patch.is_some();
         let patch = patch.unwrap_or(&empty);
-        let is_wanted = |row: &patch::Row| match (&symbol, outlines) {
+        let is_wanted = |_: usize, row: &patch::Row| match (&symbol, outlines) {
             (Some(symbol), Some(outlines)) => outlines.holds(&symbol.name, row),
             _ => true,
         };
@@ -833,7 +983,7 @@ impl Differ<'_> {
             )
         };
         if names.is_empty() {
-            let (touched, _) = outlines.touched(patch);
+            let (touched, _) = outlines.touched(patch, |_| true);
             let all = outlines.names(|symbol| !is_part(symbol));
             let touched = touched.iter().map(|symbol| symbol.name.as_str());
             let mut similar = similar::closest_names(wanted.last(), touched, MAX_SUGGESTIONS);

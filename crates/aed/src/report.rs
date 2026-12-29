@@ -10,6 +10,7 @@ use crate::change::{Change, Run};
 use crate::checks::MoveData;
 use crate::plan::{innermost, plural};
 use crate::problem::{Code, Excerpt, Problem};
+use crate::rename::Found;
 use crate::syntax::SyntaxError;
 
 pub const SCHEMA_VERSION: u32 = 1;
@@ -91,6 +92,8 @@ pub struct Data {
     pub warnings: Vec<String>,
     pub diff_file: Option<String>,
     pub syntax_errors: Vec<SyntaxError>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rename: Option<Found>,
     pub undo: Option<Vec<String>>,
     pub retry: Option<Vec<String>>,
 }
@@ -383,7 +386,7 @@ pub fn limit_excerpts(problems: &mut [Problem], max_chars: usize) {
     }
 }
 
-fn window(line: &str, other: Option<&str>) -> (String, bool) {
+pub fn window(line: &str, other: Option<&str>) -> (String, bool) {
     let total = line.chars().count();
     if total <= MAX_LINE {
         return (line.to_owned(), false);

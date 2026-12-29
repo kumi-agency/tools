@@ -48,6 +48,19 @@ cargo test --locked -p TOOL
 - `ash` needs `ard` and `aed` of `target/debug` on `PATH`. `arc` needs `sshd`, `zsh` and `fish`, and `ARC_TEST_ASH` with the path of `ash`.
 - CI runs for what is pushed to `main`, on Linux, Windows (`aed`) and macOS. If it fails, repair `main` at once.
 
+## Measure
+
+`bench/bench.py` gives the same tasks to `claude -p` with the usual commands and with `ard skills guide`, checks what comes out and counts the tokens. It uses up the plan or credit of `claude`. The tools have to be on `PATH`.
+
+```sh
+python3 bench/bench.py run --times 3 --node NODE    # without --node, not on another machine
+python3 bench/bench.py table bench/results/0.3.0.csv
+```
+
+- `plain` and `guide` do `bug`, `rename` and `node`. `cut` and `handover` go on with `long` after a compaction, without and with the hook.
+- In `0.3.0.csv`, `draft` is an earlier wording of the guide, and `short` a summary that leaves out what `ash handover` shows. Its runs were subagents, and both arms of `long` went on from the same summaries.
+- Before a release that changes the guide or an output, run it and add `bench/results/VERSION.csv`.
+
 ## Release
 
 1. Set `version` in `crates/TOOL/Cargo.toml` and write `crates/TOOL/release-notes/VERSION.md`.

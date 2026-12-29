@@ -1,8 +1,3 @@
----
-name: ash-eval
-description: Runs a short JavaScript that starts commands, looks at their results and returns only what matters, with ash eval. Use it when you would otherwise need several calls and read long outputs in between, such as to run something in many projects and list the failures, to start a server, test against it and stop it, or to do one step only if another has failed. A script can also find the code of an error with ard, change files with aed and run the tests again.
----
-
 # ash eval
 
 ```sh

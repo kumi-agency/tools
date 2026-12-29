@@ -11,6 +11,7 @@ pub mod encoding;
 pub mod errors;
 pub mod feeder;
 pub mod files;
+pub mod guide;
 pub mod history;
 pub mod language;
 pub mod lookup;

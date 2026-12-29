@@ -1,11 +1,11 @@
-use ard::similar;
+use ard::{guide, similar};
 use ash::model::Error;
 use clap::{Arg, Command};
 use serde::Serialize;
 
 use crate::Cli;
 
-const SKILLS: [(&str, &str); 15] = [
+const SKILLS: [(&str, &str); 17] = [
     ("ash", include_str!("skills/ash.md")),
     ("run", include_str!("skills/run.md")),
     ("again", include_str!("skills/again.md")),
@@ -19,8 +19,10 @@ const SKILLS: [(&str, &str); 15] = [
     ("status", include_str!("skills/status.md")),
     ("bind", include_str!("skills/bind.md")),
     ("unbind", include_str!("skills/unbind.md")),
+    ("handover", include_str!("skills/handover.md")),
     ("end", include_str!("skills/end.md")),
     ("stats", include_str!("skills/stats.md")),
+    ("rules", include_str!("skills/rules.md")),
 ];
 
 const OPTIONS: &str = "{{options}}";
@@ -45,6 +47,13 @@ pub fn find(command: Option<&str>) -> Result<Skill, Error> {
     let Some(name) = command else {
         return Ok(of(None));
     };
+    if name == guide::NAME {
+        let guide = guide::guide("ash");
+        return Ok(Skill {
+            topic: guide.topic,
+            text: guide.text,
+        });
+    }
     if topics()
         .chain(["skills", "help"])
         .any(|topic| topic == name)

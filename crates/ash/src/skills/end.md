@@ -1,8 +1,3 @@
----
-name: ash-end
-description: Ends everything that the session has started and forgets its names and directory with ash end, while the logs stay for 7 days. Use it when a task is done, so that no process is left that holds a port or uses the machine.
----
-
 # ash end
 
 ```sh

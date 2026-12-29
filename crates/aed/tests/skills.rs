@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use aed::script::{KEYWORDS, PARTS};
 use common::Workspace;
 
-const COMMANDS: [&str; 5] = ["apply", "diff", "replace", "retry", "undo"];
+const COMMANDS: [&str; 6] = ["apply", "diff", "replace", "rename", "retry", "undo"];
 
 fn printed(args: &[&str]) -> String {
     let output = Workspace::new().run(args, "");
@@ -18,50 +18,60 @@ fn skills() -> Vec<(String, String)> {
     let of_command = |command| (format!("aed-{command}"), printed(&["skills", command]));
     let mut skills = vec![("aed".to_owned(), printed(&["--help"]))];
     skills.extend(COMMANDS.map(of_command));
+    skills.push(("aed: what".to_owned(), printed(&["skills", "rules"])));
     skills
 }
 
 #[test]
-fn every_skill_has_the_form_of_the_specification() {
+fn every_text_has_its_form() {
     for (name, skill) in skills() {
-        let rest = skill.strip_prefix("---\nname: ").unwrap();
-        let (found, rest) = rest.split_once("\ndescription: ").unwrap();
-        let (description, body) = rest.split_once("\n---\n\n# ").unwrap();
-        assert_eq!(found, name);
-        for part in ["\n", ": ", " #"] {
-            assert!(!description.contains(part), "{name}: {part:?}");
-        }
-        assert!(description.starts_with(|first: char| first.is_ascii_uppercase()));
-        assert!(description.ends_with('.'), "{name}");
-        assert!(description.chars().count() <= 1024, "{name}");
-        assert!(description.contains("Use it "), "{name}");
-
-        assert!(body.starts_with(&name.replace('-', " ")), "{name}");
+        assert!(
+            skill.starts_with(&format!("# {}", name.replace('-', " "))),
+            "{name}"
+        );
         assert!(!skill.contains('\r') && !skill.contains("{{"), "{name}");
         assert!(skill.ends_with('\n') && !skill.ends_with("\n\n"), "{name}");
-        assert!(skill.chars().count() < 8000, "{name}");
+        let limit = if name == "aed" { 2500 } else { 8000 };
+        let length = skill.chars().count();
+        assert!(length <= limit, "{name}: {length}");
     }
+}
+
+#[test]
+fn one_guide_leads_to_all_tools() {
+    let guide = printed(&["skills", "guide"]);
+    assert!(
+        guide.starts_with("---\nname: agent-tools\ndescription: "),
+        "{guide}"
+    );
+    assert!(guide.contains("\n`aed` "), "{guide}");
+    assert!(guide.contains("`TOOL --help`"), "{guide}");
 }
 
 #[test]
 fn the_skill_of_the_program_is_short_and_leads_to_the_others() {
     let skill = printed(&["--help"]);
-    assert!(skill.chars().count() < 4500, "{}", skill.chars().count());
     for part in [
         "\naed apply src/a.rs src/b.rs <<'AED'\n",
         "\n@@ replace\n",
         "\n@@ move parse_header to ",
-        "`aed skills apply`",
         "`aed skills COMMAND`",
-        "Exit codes: 0",
-        "\n## With the other two, if they are installed\n",
-        " @lib/src/a.rs ",
-        "`--max-chars N`",
+        "`aed skills rules`",
+        "`@lib/src/a.rs`",
     ] {
         assert!(skill.contains(part), "{part}");
     }
     for command in COMMANDS {
         assert!(skill.contains(&format!("\naed {command} ")), "{command}");
+    }
+    let rules = printed(&["skills", "rules"]);
+    for part in [
+        "Exit codes: 0",
+        "\n## With the other two, if they are installed\n",
+        " @lib/src/a.rs ",
+        "`--max-chars N`",
+    ] {
+        assert!(rules.contains(part), "{part}");
     }
 }
 
@@ -110,7 +120,7 @@ fn an_unknown_command_has_no_skill() {
         ),
         (
             "main.rs",
-            "there are skills for apply, diff, replace, retry, undo",
+            "there are skills for apply, diff, replace, rename, retry, undo, rules",
         ),
     ] {
         let output = Workspace::new().run(&["skills", name], "");

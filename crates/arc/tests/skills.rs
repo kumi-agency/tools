@@ -31,29 +31,34 @@ fn skills() -> Vec<(String, String)> {
     let of_command = |command| (format!("arc-{command}"), printed(&["skills", command]));
     let mut skills = vec![("arc".to_owned(), printed(&["--help"]))];
     skills.extend(COMMANDS.map(of_command));
+    skills.push(("arc: what".to_owned(), printed(&["skills", "rules"])));
     skills
 }
 
 #[test]
-fn every_skill_has_the_form_of_the_specification() {
+fn every_text_has_its_form() {
     for (name, skill) in skills() {
-        let rest = skill.strip_prefix("---\nname: ").unwrap();
-        let (found, rest) = rest.split_once("\ndescription: ").unwrap();
-        let (description, body) = rest.split_once("\n---\n\n# ").unwrap();
-        assert_eq!(found, name);
-        for part in ["\n", ": ", " #"] {
-            assert!(!description.contains(part), "{name}: {part:?}");
-        }
-        assert!(description.ends_with('.'), "{name}");
-        assert!(description.chars().count() <= 1024, "{name}");
-        assert!(description.contains("Use it "), "{name}");
-        assert!(body.starts_with(&name.replace('-', " ")), "{name}");
+        assert!(
+            skill.starts_with(&format!("# {}", name.replace('-', " "))),
+            "{name}"
+        );
         assert!(!skill.contains('\r') && !skill.contains("{{"), "{name}");
         assert!(skill.ends_with('\n') && !skill.ends_with("\n\n"), "{name}");
-        let limit = if name == "arc" { 5500 } else { 8000 };
+        let limit = if name == "arc" { 2500 } else { 8000 };
         let length = skill.chars().count();
         assert!(length <= limit, "{name}: {length}");
     }
+}
+
+#[test]
+fn one_guide_leads_to_all_tools() {
+    let guide = printed(&["skills", "guide"]);
+    assert!(
+        guide.starts_with("---\nname: agent-tools\ndescription: "),
+        "{guide}"
+    );
+    assert!(guide.contains("\n`arc` "), "{guide}");
+    assert!(guide.contains("`TOOL --help`"), "{guide}");
 }
 
 #[test]

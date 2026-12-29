@@ -1,8 +1,3 @@
----
-name: arc-node
-description: Adds, checks, lists and removes the machines that arc works with, with arc node. Use it when a new machine has to be set up for arc, when a program is not found on one, or when something does not work there.
----
-
 # arc node
 
 ```sh

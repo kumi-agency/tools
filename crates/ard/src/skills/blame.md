@@ -1,8 +1,3 @@
----
-name: ard-blame
-description: Tells which commit last changed each line of a file, some lines or one function, with ard blame, without repeating the code. Use it instead of git blame or jj file annotate to find the commit that explains a piece of code.
----
-
 # ard blame
 
 ```sh

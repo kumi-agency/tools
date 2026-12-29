@@ -1,8 +1,3 @@
----
-name: ash-bind
-description: Gives a directory, with variables if needed, a short name with ash bind, so that ash @NAME runs a command there and ash @all in all of them. Use it when you go back and forth between several directories, or run the same commands in all of them.
----
-
 # ash bind
 
 ```sh

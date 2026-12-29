@@ -1,17 +1,19 @@
 use aed::problem::Problem;
-use ard::similar;
+use ard::{guide, similar};
 use clap::{Arg, Command, CommandFactory};
 use serde::Serialize;
 
 use crate::Cli;
 
-const SKILLS: [(&str, &str); 6] = [
+const SKILLS: [(&str, &str); 8] = [
     ("aed", include_str!("skills/aed.md")),
     ("apply", include_str!("skills/apply.md")),
     ("diff", include_str!("skills/diff.md")),
     ("replace", include_str!("skills/replace.md")),
+    ("rename", include_str!("skills/rename.md")),
     ("retry", include_str!("skills/retry.md")),
     ("undo", include_str!("skills/undo.md")),
+    ("rules", include_str!("skills/rules.md")),
 ];
 
 const OPTIONS: &str = "{{options}}";
@@ -36,6 +38,13 @@ pub fn find(command: Option<&str>) -> Result<Skill, Problem> {
     let Some(name) = command else {
         return Ok(of(None));
     };
+    if name == guide::NAME {
+        let guide = guide::guide("aed");
+        return Ok(Skill {
+            topic: guide.topic,
+            text: guide.text,
+        });
+    }
     if topics()
         .chain(["skills", "help"])
         .any(|topic| topic == name)

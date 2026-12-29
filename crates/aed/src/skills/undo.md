@@ -1,8 +1,3 @@
----
-name: aed-undo
-description: Takes back a change that aed apply, aed replace or aed retry has made, byte by byte, with aed undo and the ID that the change has printed. Use it when a change was wrong, instead of editing the files back or using git checkout, which would lose other work.
----
-
 # aed undo
 
 Every change prints an ID at the end of its first line, as in `(undo: k3f9m)`.

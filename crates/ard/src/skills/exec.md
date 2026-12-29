@@ -1,8 +1,3 @@
----
-name: ard-exec
-description: Runs a command with ard exec so that sed, cat, head, tail and grep in it answer like ard. Use it when you set up a program that runs every command of an agent through one command line that you can choose.
----
-
 # ard exec
 
 ```sh

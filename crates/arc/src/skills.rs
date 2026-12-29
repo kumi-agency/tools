@@ -1,11 +1,11 @@
 use arc::model::Error;
-use ard::similar;
+use ard::{guide, similar};
 use clap::{Arg, Command};
 use serde::Serialize;
 
 use crate::Cli;
 
-const SKILLS: [(&str, &str); 11] = [
+const SKILLS: [(&str, &str); 12] = [
     ("arc", include_str!("skills/arc.md")),
     ("run", include_str!("skills/run.md")),
     ("start", include_str!("skills/start.md")),
@@ -17,6 +17,7 @@ const SKILLS: [(&str, &str); 11] = [
     ("pull", include_str!("skills/pull.md")),
     ("forward", include_str!("skills/forward.md")),
     ("node", include_str!("skills/node.md")),
+    ("rules", include_str!("skills/rules.md")),
 ];
 
 const OPTIONS: &str = "{{options}}";
@@ -41,6 +42,13 @@ pub fn find(command: Option<&str>) -> Result<Skill, Error> {
     let Some(name) = command else {
         return Ok(of(None));
     };
+    if name == guide::NAME {
+        let guide = guide::guide("arc");
+        return Ok(Skill {
+            topic: guide.topic,
+            text: guide.text,
+        });
+    }
     if topics()
         .chain(["skills", "help"])
         .any(|topic| topic == name)

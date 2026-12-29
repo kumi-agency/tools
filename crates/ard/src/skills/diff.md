@@ -1,8 +1,3 @@
----
-name: ard-diff
-description: Shows what changed in a git or jj repository with ard diff, whole if it is short and otherwise as a list of the changed functions and types, from which one can be picked. Use it instead of git status, git diff or jj diff to review uncommitted work, a commit, a branch or the changes inside one function.
----
-
 # ard diff
 
 ```sh
@@ -20,6 +15,20 @@ files that are not tracked yet. A change that fits the budget is printed whole. 
 one, each file gets one line with the functions and types that changed: `+` marks new ones,
 `-` those that are gone. Then ask for one file, or one function or type in it. The sums of
 such an overview leave out untracked files. An untracked file over 10 MB is not read.
+
+## Renamed names
+
+If a name was replaced by another one everywhere in a file, and nothing else in a line, the line is
+left out as soon as there are three such lines, and one line at the top counts them for each file:
+
+```text
+renamed open_file to open_path, 24 lines left out: src/a.rs 21, src/b.rs 3
+```
+
+A file in which nothing else changed is not listed any more. `--full` shows all lines, and so do
+`--json`, which has a list `renames` as well, and the diff of a single file. Lines are not left out if
+the old name is still in the file, if the new name was there before, or in changes of more than 400
+files or 20,000 lines.
 
 ## Revisions
 

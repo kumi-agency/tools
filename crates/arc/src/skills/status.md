@@ -1,8 +1,3 @@
----
-name: arc-status
-description: Shows which of the known machines answer, how long that takes, and which jobs run there, with arc status. Use it to find the number of a job that was started earlier, to see whether something still runs, or before you use a shared machine.
----
-
 # arc status
 
 ```sh

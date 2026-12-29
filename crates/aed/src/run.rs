@@ -15,6 +15,7 @@ use crate::kept::{self, Kind};
 use crate::names;
 use crate::plan::{self, Done, Plan, Source, plural};
 use crate::problem::{Code, Exit, Problem, exit_of};
+use crate::rename::{self, Search};
 use crate::report::{self, Data, EditData, FileData, HitData, MAX_HITS, Outcome, Status};
 use crate::script::{self, DEFAULT_MARK, Edit};
 use crate::store::{self, Failure, Locked};
@@ -28,6 +29,7 @@ pub enum Command {
     Replace,
     Retry,
     Undo,
+    Rename,
 }
 
 impl Command {
@@ -38,6 +40,7 @@ impl Command {
             Self::Replace => "replace",
             Self::Retry => "retry",
             Self::Undo => "undo",
+            Self::Rename => "rename",
         }
     }
 }
@@ -47,6 +50,8 @@ pub struct Request {
     pub command: Command,
     pub id: Option<String>,
     pub files: Vec<PathBuf>,
+    pub given: Vec<PathBuf>,
+    pub is_preview: bool,
     pub edits: Option<Vec<Edit>>,
     pub mark: String,
     pub root: Option<PathBuf>,
@@ -54,6 +59,13 @@ pub struct Request {
     pub encoding: Option<String>,
     pub max_chars: usize,
     pub is_json: bool,
+    pub names: Option<[String; 2]>,
+}
+
+impl Request {
+    fn is_writing(&self) -> bool {
+        self.command != Command::Diff && !self.is_preview
+    }
 }
 
 #[derive(Debug)]
@@ -87,6 +99,7 @@ pub fn run(request: &Request) -> Response {
     let mut work = Work::default();
     let result = match request.command {
         Command::Undo => undo(request, &mut data),
+        Command::Rename => rename(request, &mut data, &mut work),
         _ => carry_out(request, &mut data, &mut work),
     };
     match result {
@@ -109,6 +122,31 @@ pub fn run(request: &Request) -> Response {
             failed(request, &data, &hint)
         }
     }
+}
+
+fn rename(request: &Request, data: &mut Data, work: &mut Work) -> Result<String, Vec<Problem>> {
+    let [old, new] = request.names.as_ref().expect("a rename has two names");
+    let guard = Guard::new(request.root.as_deref(), request.allows_generated);
+    let guard = guard.map_err(|problem| vec![problem])?;
+    let encoding = request.encoding.as_deref().map(Charset::named);
+    let encoding = encoding.transpose().map_err(|problem| vec![problem])?;
+    let search = Search::new(old, new, &guard, encoding).map_err(|problem| vec![problem])?;
+    let (files, found) = search.run(&request.files).map_err(|mut problems| {
+        for problem in &mut problems {
+            if problem.code == Code::OutsideRoot {
+                problem.message += &root_hint(request, &guard);
+            }
+        }
+        problems
+    })?;
+    data.rename = Some(found);
+    let request = Request {
+        files,
+        given: request.files.clone(),
+        edits: Some(vec![rename::edit(old, new)]),
+        ..request.clone()
+    };
+    carry_out(&request, data, work)
 }
 
 fn keep(request: &Request, data: &mut Data, work: Work) -> String {
@@ -245,7 +283,7 @@ fn failed(request: &Request, data: &Data, hint: &str) -> Response {
     let what = match (exit, request.command) {
         (Exit::RolledBack, _) => "writing failed, all files are as before",
         (Exit::Partial, _) => "writing failed, and not all files are as before",
-        (_, Command::Diff) => "this would write nothing",
+        _ if !request.is_writing() => "this would write nothing",
         (_, Command::Undo) => "nothing undone",
         _ => "nothing written",
     };
@@ -295,7 +333,7 @@ fn carry_out(request: &Request, data: &mut Data, work: &mut Work) -> Result<Stri
         (None, Command::Retry) => corrected(request, work)?,
         (None, _) => read_edits(request, work)?,
     };
-    let is_writing = request.command != Command::Diff;
+    let is_writing = request.is_writing();
     let opened = open_all(request, targets, |_| encoding, is_writing)?;
     let (mut files, sources): (Vec<Opened>, Vec<Source>) = opened;
     data.warnings.extend(left_overs(&files));
@@ -372,7 +410,12 @@ fn here(record: &Record, file: &FileRecord) -> PathBuf {
 }
 
 fn undo_command(request: &Request, id: &str, record: &Record) -> Option<String> {
-    let files: Vec<PathBuf> = record.files.iter().map(|file| here(record, file)).collect();
+    let files = || record.files.iter().map(|file| here(record, file));
+    let is_here = files().eq(record.files.iter().map(|file| PathBuf::from(&file.shown)));
+    let files: Vec<PathBuf> = match record.given.is_empty() || !is_here {
+        true => files().collect(),
+        false => record.given.clone(),
+    };
     let is_enough = |root: Option<&Path>| {
         let guard = Guard::new(root, true);
         guard.is_ok_and(|guard| {
@@ -545,6 +588,7 @@ fn save_undo(
         let mut record = Record::new(directory);
         let root = request.root.as_ref().map(std::fs::canonicalize);
         record.root = root.transpose()?;
+        record.given.clone_from(&request.given);
         for ((file, before), change) in changed() {
             let after = (!change.is_deleted).then_some(change.new_bytes.as_slice());
             let described = data.files.iter().find(|one| one.path == change.shown);
@@ -557,7 +601,11 @@ fn save_undo(
     match result {
         Ok(id) => {
             let paths = changed().map(|((file, _), _)| PathBuf::from(&file.target.shown));
-            let mut args = arguments(request, "undo", &id, paths.collect());
+            let paths = match request.given.as_slice() {
+                [] => paths.collect(),
+                given => given.to_vec(),
+            };
+            let mut args = arguments(request, "undo", &id, paths);
             let is_marked = changed().any(|(_, change)| marked_line(&change.new_text).is_some());
             if is_marked && !request.allows_generated {
                 args.push("--allow-generated".into());
@@ -584,6 +632,7 @@ fn undo(request: &Request, data: &mut Data) -> Result<String, Vec<Problem>> {
         let message = format!("name the files that it changes back as well: {}", command());
         return Err(vec![Problem::usage(message)]);
     }
+    let request = &with_files_of(request, &record, id)?;
     let targets = check_paths(request).map_err(|mut problems| {
         let is_unknown = |problem: &Problem| {
             let path = problem.path.as_deref().map(Path::new);
@@ -688,6 +737,40 @@ fn undo(request: &Request, data: &mut Data) -> Result<String, Vec<Problem>> {
     Ok(text)
 }
 
+fn with_files_of(request: &Request, record: &Record, id: &str) -> Result<Request, Vec<Problem>> {
+    let guard = Guard::new(request.root.as_deref(), request.allows_generated);
+    let guard = guard.map_err(|problem| vec![problem])?;
+    let mut files = Vec::new();
+    let mut problems = Vec::new();
+    let mut has_directory = false;
+    for path in &request.files {
+        let Ok(Some(directory)) = guard.check_directory(path) else {
+            files.push(path.clone());
+            continue;
+        };
+        has_directory = true;
+        let recorded = record.files.iter();
+        let inside = recorded.filter_map(|file| file.real.strip_prefix(&directory).ok());
+        let inside: Vec<PathBuf> = inside.map(|rest| rename::joined(path, rest)).collect();
+        if inside.is_empty() {
+            let message = format!("'{id}' has changed no file in it");
+            problems.push(Problem::usage(message).in_file(&path.to_string_lossy()));
+        }
+        files.extend(inside);
+    }
+    if !problems.is_empty() {
+        return Err(problems);
+    }
+    Ok(Request {
+        files,
+        given: match has_directory {
+            true => request.files.clone(),
+            false => Vec::new(),
+        },
+        ..request.clone()
+    })
+}
+
 fn check_paths(request: &Request) -> Result<Vec<Target>, Vec<Problem>> {
     if request.files.is_empty() {
         return Err(vec![Problem::usage(
@@ -762,7 +845,7 @@ fn root_hint(request: &Request, guard: &Guard) -> String {
     }
     let mut args: Vec<std::ffi::OsString> = vec!["aed".into(), request.command.name().into()];
     args.extend(["--root".into(), common.into()]);
-    if request.edits.is_some() {
+    if request.edits.is_some() || request.names.is_some() {
         let root = ard::resume::command_line(&args[2..]);
         return root.map_or(String::new(), |root| format!("; to allow it, add {root}"));
     }
@@ -1163,7 +1246,13 @@ fn finish(
         }
     }
     let mut text = String::new();
-    let is_cut = if request.is_json {
+    let of_rename = data.rename.as_ref().filter(|_| !request.is_json);
+    let is_cut = if let Some(found) = of_rename {
+        let undo = undo.map_or(String::new(), |id| format!(" (undo: {id})"));
+        let body = rename::body(found, changes, plan, &notes, request);
+        text += &body.text.replacen('\n', &(undo + "\n"), 1);
+        body.is_cut
+    } else if request.is_json {
         for ((file, change), old) in data.files.iter_mut().zip(changes).zip(befores) {
             if change.is_changed() {
                 let old = old.unwrap_or_default();

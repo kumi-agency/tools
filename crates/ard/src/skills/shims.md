@@ -1,8 +1,3 @@
----
-name: ard-shims
-description: Creates stand-ins for sed, cat, head, tail and grep with ard shims, which answer like ard where an agent would read their output. Use it when you set up how the commands of an agent are run, or after an update of ard.
----
-
 # ard shims
 
 ```sh

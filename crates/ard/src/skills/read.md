@@ -1,8 +1,3 @@
----
-name: ard-read
-description: Prints lines of text files, pages of PDF files, cells of Jupyter notebooks and the errors in logs with ard read, within a character budget. Use it instead of cat, sed -n, head or tail to read one or several places in files, a file as it was in a commit, or long output of a build or test run.
----
-
 # ard read
 
 ```sh

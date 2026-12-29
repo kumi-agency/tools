@@ -1,8 +1,3 @@
----
-name: ard-search
-description: Finds the lines of files that match a regular expression with ard search, optionally with the whole function around each match, or only the names of the files. Also searches output that is piped in. Use it instead of grep, rg or git grep to look for a text, a name or its uses in a repository.
----
-
 # ard search
 
 ```sh

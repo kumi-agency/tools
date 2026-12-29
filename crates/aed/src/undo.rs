@@ -52,6 +52,8 @@ pub struct Record {
     #[serde(default)]
     pub root: Option<PathBuf>,
     pub files: Vec<FileRecord>,
+    #[serde(default)]
+    pub given: Vec<PathBuf>,
     #[serde(skip)]
     old: Vec<u8>,
 }
@@ -70,6 +72,7 @@ impl Record {
             directory,
             root: None,
             files: Vec::new(),
+            given: Vec::new(),
             old: Vec::new(),
         }
     }

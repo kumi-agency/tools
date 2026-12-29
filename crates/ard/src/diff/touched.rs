@@ -127,11 +127,17 @@ impl Outlines {
         }
     }
 
-    pub fn touched(&self, patch: &FilePatch) -> (Vec<Touched>, (usize, usize)) {
+    pub fn touched(
+        &self,
+        patch: &FilePatch,
+        is_wanted: impl Fn(usize) -> bool,
+    ) -> (Vec<Touched>, (usize, usize)) {
         let mut touched: Vec<Touched> = Vec::new();
         let mut by_name: HashMap<&str, usize> = HashMap::new();
         let mut outside = (0, 0);
-        for row in patch.rows.iter().filter(|row| row.op != Op::Context) {
+        let changed = patch.rows.iter().enumerate();
+        let changed = changed.filter(|(_, row)| row.op != Op::Context);
+        for (_, row) in changed.filter(|(index, _)| is_wanted(*index)) {
             if patch.raw_line(row).trim().is_empty() {
                 continue;
             }

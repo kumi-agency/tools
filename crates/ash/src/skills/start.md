@@ -1,8 +1,3 @@
----
-name: ash-start
-description: Starts a command that goes on in the background under a name, such as a development server or a watcher, with ash start, and can wait until a port, an address or a line of output shows that it is ready. Use it instead of COMMAND & or nohup whenever something has to keep running while you do other work.
----
-
 # ash start
 
 ```sh

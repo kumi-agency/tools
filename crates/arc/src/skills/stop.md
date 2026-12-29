@@ -1,8 +1,3 @@
----
-name: arc-stop
-description: Ends jobs on other machines, with everything that they have started, with arc stop. Use it for a server that nobody needs any more, or for a command that hangs, instead of kill or pkill over ssh.
----
-
 # arc stop
 
 ```sh

@@ -1,8 +1,3 @@
----
-name: arc-pull
-description: Copies a file or a directory from another machine to this one with arc pull. Use it to get a build result, a report or a log file, instead of scp or rsync.
----
-
 # arc pull
 
 ```sh

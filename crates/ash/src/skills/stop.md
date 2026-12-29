@@ -1,8 +1,3 @@
----
-name: ash-stop
-description: Stops commands that run in the background, with all processes they have started, with ash stop. Use it to end a server or a build that is no longer needed, to free a port, or before you start a job again under the same name.
----
-
 # ash stop
 
 ```sh

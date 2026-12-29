@@ -1,8 +1,3 @@
----
-name: arc-push
-description: Copies what has changed in a local directory, or a single file, to another machine with arc push, without what Git ignores. Use it before you build or test on another machine, instead of scp or rsync.
----
-
 # arc push
 
 ```sh

@@ -673,6 +673,10 @@ struct DiffArgs {
     #[arg(long)]
     stat: bool,
 
+    #[arg(help = "Show the lines, too, in which nothing but a name was replaced")]
+    #[arg(long)]
+    full: bool,
+
     #[arg(help = "Pass over the first N files, symbols or lines, to continue an output")]
     #[arg(long, value_name = "N", default_value_t = 0, hide_default_value = true)]
     skip: usize,
@@ -684,7 +688,7 @@ struct DiffArgs {
 }
 
 impl DiffArgs {
-    fn query(&self) -> diff::Query {
+    fn query(&self, is_json: bool) -> diff::Query {
         diff::Query {
             request: diff::Request {
                 args: self.args.clone(),
@@ -698,6 +702,8 @@ impl DiffArgs {
             stat: self.stat,
             skip: self.skip,
             col: self.col.map(NonZeroUsize::get),
+            full: self.full,
+            is_json,
         }
     }
 }
@@ -1432,7 +1438,7 @@ fn print_answers(
 fn print_diff(cli: &Cli, args: &DiffArgs) -> Result<Vec<u8>, Failure> {
     let limits = cli.limits();
     let result = cli.config().map_err(diff::NotFound::from);
-    let result = result.and_then(|config| diff::diff(&args.query(), &config));
+    let result = result.and_then(|config| diff::diff(&args.query(cli.json), &config));
     match result {
         Ok(diff) if cli.json => Ok(json_line(&diff.to_envelope(&limits))),
         Ok(diff) => Ok(diff.to_text(&limits).into()),

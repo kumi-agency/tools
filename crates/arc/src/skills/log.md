@@ -1,8 +1,3 @@
----
-name: arc-log
-description: Prints the output of a job on another machine, as a whole, a range of lines or the last lines, with arc log. Use it whenever arc run has left out lines that you need, or to see what a server prints, instead of running the command again or logging in to read a file.
----
-
 # arc log
 
 ```sh

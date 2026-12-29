@@ -1,8 +1,3 @@
----
-name: arc-wait
-description: Waits for jobs on other machines with arc wait and prints their results in the same way as arc run. Use it after arc run has returned with exit code 75, after the connection was lost, or when you come back to a job that was started earlier.
----
-
 # arc wait
 
 ```sh

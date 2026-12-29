@@ -210,6 +210,29 @@ fn calls(session: &Session, first_run: u64) -> impl Iterator<Item = Result<Vec<R
     })
 }
 
+pub fn latest(session: &Session, state: &State, max: usize) -> Vec<Record> {
+    let mut found: Vec<Record> = Vec::new();
+    let calls = calls(session, state.first_run).filter_map(Result::ok);
+    for records in calls.take(MAX_LOOKED_AT) {
+        let is_check = |last| matches!(judge(last, session, state.first_run), Judged::Known(_));
+        if !records.last().is_some_and(is_check) {
+            continue;
+        }
+        let known = found.len();
+        for record in records {
+            let is_new = |other: &Record| other.job.place.dir != record.job.place.dir;
+            if found[..known].iter().all(is_new) {
+                found.push(record);
+            }
+        }
+        if found.len() >= max {
+            break;
+        }
+    }
+    found.truncate(max);
+    found
+}
+
 enum Judged {
     Known(Rest),
     Possible,
@@ -393,6 +416,16 @@ fn has_run_before(record: &Record, rest: &Rest, session: &Session, first_run: u6
 fn has_tested(record: &Record) -> bool {
     let end = fold::plain_end(record.job.log.as_path(), MAX_END_BYTES);
     end.is_ok_and(|(text, _)| text.lines().any(summary::is_of_tests))
+}
+
+pub fn result(record: &Record) -> Option<String> {
+    let (text, _) = fold::plain_end(record.job.log.as_path(), MAX_END_BYTES).ok()?;
+    let mut lines = text.lines().filter(|line| summary::is_of_tests(line));
+    let line = lines
+        .next()?
+        .trim_matches(|c: char| c == '=' || c.is_whitespace());
+    let is_only = lines.next().is_none();
+    is_only.then(|| ard::budget::elide_middle(line, MAX_NAME).into_owned())
 }
 
 pub fn place(job: &Job, state: &State) -> Result<Place, Error> {
