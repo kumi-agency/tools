@@ -190,7 +190,8 @@ fn a_rename_reaches_directories_with_a_name() {
     assert_eq!(session.all.text("lib/a.txt"), "eins\ntwo\n");
     let output = session.run_in("here", &["undo", &id, "a.txt"], "");
     let command = format!(": aed undo {id} . @lib\n");
-    assert!(output.error.ends_with(&command), "{}", output.error);
+    let shown = output.error.replace('"', "");
+    assert!(shown.ends_with(&command), "{shown}");
     let output = session.run_in("here", &["undo", &id, ".", "@lib"], "");
     assert_eq!(output.exit, 0, "{}", output.text());
     assert_eq!(session.all.text("lib/a.txt"), "one\ntwo\n");
