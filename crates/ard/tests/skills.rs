@@ -10,9 +10,9 @@ use std::process::Command;
 use common::repo::Repo;
 use common::{ard, directory, isolate, json_error, text};
 
-const COMMANDS: [&str; 13] = [
-    "read", "outline", "symbol", "search", "diff", "log", "blame", "note", "bind", "unbind",
-    "shims", "exec", "env",
+const COMMANDS: [&str; 12] = [
+    "read", "outline", "symbol", "search", "diff", "log", "blame", "bind", "unbind", "shims",
+    "exec", "env",
 ];
 
 fn printed(args: &[&str]) -> String {
@@ -141,6 +141,29 @@ fn an_unknown_command_has_no_skill() {
     let json = json_error(&ard(&["skill", "search", "--json"]).output().unwrap(), "io");
     let message = json["error"]["message"].as_str().unwrap();
     assert!(message.contains("did you mean 'ard skills'?"), "{message}");
+}
+
+#[test]
+fn notes_are_in_aho_now() {
+    for (args, expected) in [
+        (&["note"][..], "use: aho notes\n"),
+        (
+            &["note", "add", "a.rs", "f", "x"],
+            "use: aho add note a.rs f x\n",
+        ),
+        (&["note", "add", "-"], "use: aho add -\n"),
+        (&["note", "list", "src"], "use: aho notes src\n"),
+        (
+            &["-C", ".", "note", "show", "n1"],
+            "use: aho -C . show n1\n",
+        ),
+        (&["note", "rm", "n1", "n2"], "use: aho rm n1 n2\n"),
+    ] {
+        let output = ard(args).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let errors = text(&output.stderr);
+        assert!(errors.ends_with(expected), "{args:?}: {errors}");
+    }
 }
 
 fn named_options(text: &str) -> BTreeSet<&str> {

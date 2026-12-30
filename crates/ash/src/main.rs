@@ -86,7 +86,6 @@ fn execute(cli: Cli, given: Option<Given>, args: &[OsString], called_at: Instant
         Subcommand::Bind(args) => commands::session::bind(&context, args),
         Subcommand::Unbind { name } => commands::session::unbind(&context, &name),
         Subcommand::End { delete_logs, .. } => commands::session::end(&context, delete_logs),
-        Subcommand::Handover(args) => commands::handover::handover(context, args),
         Subcommand::Stats => commands::stats::stats(&context),
         Subcommand::Skills { command } => skill(command.as_deref(), cli.json),
     };

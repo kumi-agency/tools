@@ -48,6 +48,7 @@ fn the_skill_of_the_program_leads_to_the_others() {
     }
     let guide = printed(&["skills", "guide"]);
     assert!(guide.starts_with("---\nname: agent-tools\n"), "{guide}");
+    assert!(guide.contains("\n`aho` "), "{guide}");
 }
 
 #[test]
@@ -93,7 +94,7 @@ fn every_option_is_listed_and_no_other_is_named() {
             }
             options.into_iter().map(str::to_owned).collect::<Vec<_>>()
         })
-        .chain(["-C".to_owned(), "--stat".to_owned()])
+        .chain(["-C", "-n", "--stat"].map(str::to_owned))
         .collect();
     for (name, skill) in skills() {
         let prose: String = skill.split("```").step_by(2).collect();

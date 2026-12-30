@@ -43,7 +43,7 @@ fn in_directory(verb: &str, dir: &OsString, rest: &[OsString]) -> String {
             format!("{bind} && {again}")
         }
         "use" => ash(&["use"], std::slice::from_ref(dir)),
-        "status" | "handover" | "end" | "stats" => ash(&[verb], rest),
+        "status" | "end" | "stats" => ash(&[verb], rest),
         verb => ash(&[verb], rest),
     }
 }
@@ -120,6 +120,12 @@ pub fn for_unknown(name: &str, rest: &[OsString], cli: &Command) -> Option<Strin
             false => ash(&["run", "--"], &words),
         }
     };
+    if name == "handover" {
+        return Some(format!(
+            "'ash handover' is a program of its own now, aho\nuse: {}",
+            in_aho(rest)
+        ));
+    }
     if name.ends_with(".sh") && !name.contains(' ') {
         let command = ash(&["run", "--", "sh", name], rest);
         return Some(format!("{NOT_ALMQUIST}\nuse: {command}"));
@@ -174,6 +180,21 @@ pub fn for_unknown(name: &str, rest: &[OsString], cli: &Command) -> Option<Strin
 
 const NOT_ALMQUIST: &str = "this ash runs commands for agents (kumi.agency), it is not the \
                             Almquist shell";
+
+fn in_aho(rest: &[OsString]) -> String {
+    let is_text = |arg: &&OsString| *arg == "-" || !arg.to_string_lossy().starts_with('-');
+    let args: Vec<OsString> = match rest.iter().find(is_text) {
+        _ if rest.iter().any(|arg| arg == "--hook") => {
+            return "aho; it has no hook, so take 'ash handover --hook' out of the settings of \
+                    Claude Code"
+                .to_owned();
+        }
+        Some(text) if text.is_empty() => vec!["done".into(), "ID".into()],
+        Some(_) => [&["add".into(), "next".into()], rest].concat(),
+        None => rest.to_vec(),
+    };
+    command_line(&[&["aho".into()], &args[..]].concat())
+}
 
 pub struct Call {
     verb: Vec<OsString>,

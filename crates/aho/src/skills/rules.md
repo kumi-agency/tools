@@ -28,6 +28,7 @@ note n3 src/a.rs:51 open_file: retries only here, 3 times at most
   those where something has run in this session. Outside of a workspace, those directly below count, too.
 - `last check` is the last build or test of each directory. `OUT OF DATE` lists changed files that are newer than
   its end, so its result says nothing about them.
+- Paths below a directory with a name begin with it, as in `changed in @web:` and `note n3 @web/src/a.rs`.
 - `note` is a note whose code is still the same. The others are only counted.
 - If the session of `ash` has expired, it says which jobs were stopped and which names are gone.
 - If this session has no entries, but another one about the same place has, it names the command that shows them.
@@ -50,6 +51,8 @@ note n3 src/a.rs:51 open_file: retries only here, 3 times at most
   `ard/notes` below XDG_STATE_HOME, or in `notes` below ARD_STATE_DIR; on Windows, in `ard/notes` below LOCALAPPDATA.
   Each is kept for 30 days after it was last written.
 - Only you can read them. Nothing is written to the repository or sent anywhere.
+
+{{together}}
 
 ## Output
 

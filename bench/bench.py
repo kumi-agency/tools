@@ -20,8 +20,7 @@ TASKS = {**TASKS, "session": (session.make, session.PROMPT, session.check)}
 WITH_NODE = ["node", "session"]
 ARMS = {arm: ["bug", "rename", "rust", *WITH_NODE] for arm in ("plain", "guide")}
 CUTS = {"cut": ["long"], "handover": ["long"]}
-HOOK = [{"hooks": [{"type": "command", "command": "ash handover --hook"}]}]
-HOOKS = {"hooks": {"SessionStart": HOOK}}
+READ = "Run `aho` first: it shows where the work stands.\n\n"
 
 
 def prepared():
@@ -115,10 +114,10 @@ def measure(run, node, options):
         row = claude(run, prompt(run, node), "--no-session-persistence", *options)
     else:
         name = str(uuid.uuid4())
-        hooks = ["--settings", json.dumps(HOOKS)] if parts(run)[1] == "handover" else []
-        claude(run, prompt(run, node), "--session-id", name, *hooks, *options)
-        claude(run, "/compact", "--resume", name, *hooks, *options)
-        row = claude(run, THEN, "--resume", name, *hooks, *options)
+        then = READ + THEN if parts(run)[1] == "handover" else THEN
+        claude(run, prompt(run, node), "--session-id", name, *options)
+        claude(run, "/compact", "--resume", name, *options)
+        row = claude(run, then, "--resume", name, *options)
     return {**row, "wrong": "; ".join(check(run, node))}
 
 

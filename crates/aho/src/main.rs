@@ -58,7 +58,7 @@ impl Output {
             },
             false => Self {
                 out: String::new(),
-                error: format!("error: {error}\n"),
+                error: names::in_message(&format!("error: {error}\n")),
                 code,
             },
         }
@@ -87,7 +87,6 @@ struct RemovedData {
 }
 
 fn main() -> std::process::ExitCode {
-    notes::speak_as_aho();
     let mut args: Vec<OsString> = std::env::args_os().collect();
     let options = args.iter().skip(1).take_while(|arg| *arg != "--");
     let is_json = options.clone().any(|arg| arg == "--json");
@@ -176,13 +175,21 @@ fn go_elsewhere(args: &mut Vec<OsString>) -> Result<(), Error> {
 
 fn run(cli: &Cli) -> Output {
     let result = match (&cli.command, &cli.sessions[..]) {
-        (Some(Command::Notes { .. }), _) => list_notes(cli),
+        (Some(Command::Notes { .. }), _) => {
+            if !cli.json {
+                names::use_all();
+            }
+            list_notes(cli)
+        }
         (_, [_, _, ..]) => Err(usage("only 'aho notes' takes several sessions")),
         (command, sessions) => {
             let given = sessions.first().map(String::as_str);
             if let Some(id) = given {
                 let _ = SESSION.set(id.to_owned());
                 ash::text::use_session_option(id);
+            }
+            if !cli.json && command.is_some() {
+                names::use_all();
             }
             match command {
                 None => show_all(cli, given),
@@ -251,6 +258,7 @@ fn add(
     let config = config(cli)?;
     let session = Session::of_caller(given)?;
     let input = Input::parse(args, replace, line.map(NonZeroUsize::get))?;
+    let place = place()?;
     let store = Store::open()?;
     let locked = match input.entries.is_empty() {
         true => None,
@@ -282,7 +290,7 @@ fn add(
         }
     };
     if let (Some(locked), Some(handover)) = (&locked, handover) {
-        locked.write(handover, &place()?)?;
+        locked.write(handover, &place)?;
     }
     let mut text = String::new();
     for entry in &entries {
@@ -312,10 +320,10 @@ fn with_choices(cli: &Cli, not_found: NotFound, args: &[OsString]) -> Output {
         },
         Some(choices) => Output {
             out: String::new(),
-            error: format!(
+            error: names::in_message(&format!(
                 "error: {error}\n{}",
                 choices.to_text(&name.unwrap_or_default())
-            ),
+            )),
             code,
         },
         None => Output::refused(Some(cli.name()), error, cli.json),
@@ -366,7 +374,7 @@ fn finish(cli: &Cli, given: Option<&str>, ids: &[String]) -> Result<Output, Erro
 fn remove(cli: &Cli, given: Option<&str>, ids: &[String]) -> Result<Output, Error> {
     let session = Session::of_caller(given)?;
     let (entries, notes) = parse_ids(ids)?;
-    let store = Store::open()?;
+    let (store, place) = (Store::open()?, place()?);
     if !entries.is_empty() {
         let locked = store.lock()?;
         let mut handover = locked.read(&session.id)?;
@@ -376,7 +384,7 @@ fn remove(cli: &Cli, given: Option<&str>, ids: &[String]) -> Result<Output, Erro
         if !notes.is_empty() {
             notes::remove(&notes, given)?;
         }
-        locked.write(handover, &place()?)?;
+        locked.write(handover, &place)?;
     } else {
         notes::remove(&notes, given)?;
     }

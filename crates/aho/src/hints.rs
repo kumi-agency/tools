@@ -13,13 +13,6 @@ fn translated(words: &[OsString]) -> Option<Vec<OsString>> {
     };
     let second = rest.first().and_then(|word| word.to_str());
     match (first, second) {
-        ("note", Some("add")) => match rest.get(1).is_some_and(|word| word != "-") {
-            true => with(&["add", "note"], &rest[1..]),
-            false => with(&["add"], &rest[1..]),
-        },
-        ("note", Some("list")) => with(&["notes"], &rest[1..]),
-        ("note", Some("show")) => with(&["show"], &rest[1..]),
-        ("note", Some("rm")) => with(&["rm"], &rest[1..]),
         ("note", _) | ("remember" | "keep", _) => with(&["add", "note"], rest),
         ("handover", Some(_)) => with(&["add", "next"], rest),
         ("handover" | "list" | "ls" | "status" | "read", _) => with(&[], &[]),
@@ -31,9 +24,18 @@ fn translated(words: &[OsString]) -> Option<Vec<OsString>> {
 
 pub fn for_unknown(words: &[OsString]) -> Option<String> {
     let first = words.first()?.to_string_lossy();
-    let rest = translated(words)?;
-    let args: Vec<OsString> = [OsString::from("aho")].into_iter().chain(rest).collect();
-    let command = ard::resume::command_line(&args)?;
+    let actions = ["add", "list", "show", "rm"];
+    let is_of_ard = words
+        .get(1)
+        .is_some_and(|word| actions.iter().any(|action| word == action));
+    let command = match &*first {
+        "note" if is_of_ard => ard::notes::in_aho(&words[1..]),
+        _ => {
+            let rest = translated(words)?;
+            let args: Vec<OsString> = [OsString::from("aho")].into_iter().chain(rest).collect();
+            ard::resume::command_line(&args)?
+        }
+    };
     Some(format!("there is no 'aho {first}'; use: {command}"))
 }
 

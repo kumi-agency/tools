@@ -11,7 +11,7 @@ const TAIL: &str = include_str!("guide/tail.md");
 
 pub const WITH_OTHERS: (&str, &str) = ("{{together}}", include_str!("guide/together.md"));
 
-const PARTS: [(&str, &str, &str); 4] = [
+const PARTS: [(&str, &str, &str); 5] = [
     (
         "ard",
         "reads and searches code, history and logs",
@@ -31,6 +31,11 @@ const PARTS: [(&str, &str, &str); 4] = [
         "arc",
         "does so on other machines",
         include_str!("guide/arc.md"),
+    ),
+    (
+        "aho",
+        "keeps decisions, next steps and notes",
+        include_str!("guide/aho.md"),
     ),
 ];
 
@@ -102,17 +107,30 @@ mod tests {
     fn only_what_is_installed_is_named() {
         let all = text(|_| true);
         assert!(all.starts_with("---\nname: agent-tools\ndescription: ard reads "));
-        assert!(all.contains("\n---\n\n# ard, aed, ash and arc\n"), "{all}");
+        assert!(
+            all.contains("\n---\n\n# ard, aed, ash, arc and aho\n"),
+            "{all}"
+        );
         assert!(
             all.ends_with("lists the commands.\n") && !all.contains("{{"),
             "{all}"
         );
-        assert!(all.chars().count() <= 2733, "{}", all.chars().count());
+        let without_aho = text(|name| name != "aho");
+        for (guide, limit) in [(&all, 3000), (&without_aho, 2733)] {
+            let count = guide.chars().count();
+            assert!(count <= limit, "{count}");
+        }
         let description = all.lines().nth(2).unwrap();
         assert!(!description["description: ".len()..].contains(": "));
         let one = text(|name| name == "ard");
         assert!(one.contains("\n---\n\n# ard\n"), "{one}");
-        for part in ["`aed` edits", "ash run", "arc ", "another machine"] {
+        for part in [
+            "`aed` edits",
+            "ash run",
+            "arc ",
+            "aho add",
+            "another machine",
+        ] {
             assert!(all.contains(part), "{part}");
             assert!(!one.contains(part), "{part}: {one}");
         }

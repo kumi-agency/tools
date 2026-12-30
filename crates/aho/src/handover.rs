@@ -494,6 +494,20 @@ impl Data {
             && self.problems.is_empty()
     }
 
+    fn named(&self, path: &str) -> String {
+        let of = |slot: &&Slot| {
+            let rest = path.strip_prefix(&*slot.dir)?;
+            let is_below = rest.is_empty() || rest.starts_with(['/', '\\']);
+            is_below.then(|| format!("@{}{}", slot.name, rest.replace('\\', "/")))
+        };
+        let slots = self.slots.iter();
+        let slots = slots.filter(|slot| of(slot).is_some());
+        let nearest = slots.max_by_key(|slot| slot.dir.len());
+        nearest
+            .and_then(|slot| of(&slot))
+            .unwrap_or_else(|| path.to_owned())
+    }
+
     fn written(&self) -> Vec<String> {
         let mut lines = Vec::new();
         if let Some(written) = self.written_at_ms
@@ -504,7 +518,9 @@ impl Data {
                 line += &format!(", before the last {}", plural(self.runs_since, "run"));
             }
             if !self.changed_since.is_empty() {
-                let files = first_of(&self.changed_since, MAX_NEWER);
+                let files = self.changed_since.iter();
+                let files: Vec<String> = files.map(|file| self.named(file)).collect();
+                let files = first_of(&files, MAX_NEWER);
                 line += &format!("; changed since: {files}");
             }
             lines.push(line);
@@ -564,6 +580,7 @@ impl Data {
                 ..
             } = one;
             let files = plural(one.total_files, "file");
+            let dir = self.named(dir);
             lines.push(format!("changed in {dir}: {files}, +{added} -{removed}"));
             for file in one.files.iter().take(MAX_FILES) {
                 let counts = match (file.added, file.removed) {
@@ -605,7 +622,9 @@ impl Data {
             let symbol = symbol.map_or(String::new(), |name| format!(" {name}"));
             format!(
                 "note {} {}{line}{symbol}: {}",
-                note.id, note.path, note.text
+                note.id,
+                self.named(&note.path),
+                note.text
             )
         });
         lines.extend(noted);

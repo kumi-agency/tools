@@ -169,15 +169,7 @@ fn push_root(args: &mut Vec<OsString>, root: Option<&Path>) {
 
 #[derive(Debug)]
 pub struct Added {
-    pub(super) session: Session,
     pub(super) notes: Vec<Checked>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct AddedData {
-    session: String,
-    session_source: session::Source,
-    notes: Vec<NoteData>,
 }
 
 impl Added {
@@ -195,47 +187,6 @@ impl Added {
             format!("noted {} | {place} {subject}{note}\n", one.note.id)
         });
         lines.collect()
-    }
-
-    pub fn to_envelope(&self) -> Envelope<AddedData> {
-        Envelope::success(
-            "note",
-            AddedData {
-                session: self.session.id.clone(),
-                session_source: self.session.source,
-                notes: self.data(),
-            },
-        )
-    }
-}
-
-#[derive(Debug)]
-pub struct Removed {
-    pub(super) session: Session,
-    pub(super) removed: Vec<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct RemovedData {
-    session: String,
-    session_source: session::Source,
-    removed: Vec<String>,
-}
-
-impl Removed {
-    pub fn to_text(&self) -> String {
-        format!("removed {}\n", self.removed.join(", "))
-    }
-
-    pub fn to_envelope(&self) -> Envelope<RemovedData> {
-        Envelope::success(
-            "note",
-            RemovedData {
-                session: self.session.id.clone(),
-                session_source: self.session.source,
-                removed: self.removed.clone(),
-            },
-        )
     }
 }
 

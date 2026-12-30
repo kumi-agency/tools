@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 
 use common::Workspace;
 
-const COMMANDS: [&str; 15] = [
+const COMMANDS: [&str; 14] = [
     "run", "again", "eval", "log", "start", "restart", "wait", "stop", "use", "status", "bind",
-    "unbind", "handover", "end", "stats",
+    "unbind", "end", "stats",
 ];
 
 fn printed(args: &[&str]) -> String {
@@ -418,7 +418,7 @@ fn every_example_of_the_guide_works() {
         let output = run("git checkout -q . && git -C ../lib checkout -q .");
         assert_eq!(output.exit, 0, "{output:?}");
     }
-    assert!(scripts.len() >= 18, "{scripts:#?}");
+    assert!(scripts.len() >= 17, "{scripts:#?}");
 }
 
 #[test]
@@ -470,6 +470,14 @@ fn a_command_that_does_not_exist_says_what_to_use() {
             "use: ash run -C a -- aid touch ran\n",
         ),
         (&["bg", "aid"], "use: ash start NAME -- aid\n"),
+        (&["handover"], "own now, aho\nuse: aho\n"),
+        (&["handover", "docs"], "use: aho add next docs\n"),
+        (&["handover", "-"], "use: aho add next -\n"),
+        (&["handover", ""], "use: aho done ID\n"),
+        (
+            &["handover", "--hook"],
+            "out of the settings of Claude Code\n",
+        ),
         (&["rerun", "3"], "use: ash again 3\n"),
         (&["daemon", "start", "x"], "use: ash start x\n"),
         (&["daemon", "logs", "3"], "use: ash log 3\n"),

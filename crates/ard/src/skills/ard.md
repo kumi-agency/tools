@@ -19,8 +19,6 @@ ard read HEAD~3:src/a.rs      # as it was in a commit; also outline, symbol and 
 ard diff                      # what changed in a git or jj repository
 ard log src/a.rs open_file    # commits that changed a file or a function
 ard blame src/a.rs:10-40      # which commit each line is from
-ard note add src/a.rs open_file "3 tries"  # keep a conclusion
-ard note list                 # and whether its code has changed
 ard bind web ../web           # a name for another repository: ard @web diff, @web/src/a.rs
 ```
 
@@ -29,6 +27,6 @@ ard bind web ../web           # a name for another repository: ard @web diff, @w
 - Exit code 1 means that nothing was found, and 3 that several symbols have the name.
 
 `ard skills COMMAND` prints everything about one: `read`, `outline`, `symbol`, `search`, `diff`, `log`, `blame`,
-`note`, `bind`, `unbind`, and `shims`, `exec` and `env`, which let `cat`, `sed` and `grep` answer like `ard`.
+`bind`, `unbind`, and `shims`, `exec` and `env`, which let `cat`, `sed` and `grep` answer like `ard`.
 `ard skills rules` has what holds for all: the marks in the output, exit codes, JSON, options, and work with
 the other tools.

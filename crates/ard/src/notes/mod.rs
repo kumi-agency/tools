@@ -10,7 +10,6 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -21,16 +20,15 @@ use crate::model::{Error, ErrorCode};
 use crate::names;
 use crate::places::Place;
 use crate::reader::{Span, cannot_read, on_one_line, plural};
-use crate::resume::operand;
+use crate::resume::{command_line, operand};
 use crate::session::Session;
 use crate::symbol::{NotFound, pick};
 use snapshot::{Found, Snapshot, Source, State, Target};
 use store::Store;
 
-pub use output::{Added, Comparison, List, NoteData, Removed};
+pub use output::{Added, Comparison, List, NoteData};
 
 const MAX_TEXT: usize = 300;
-pub const MAX_INPUT: u64 = 10 * 1024 * 1024;
 const KEPT: u64 = 30 * 24 * 60 * 60;
 const FORMAT: u32 = 1;
 
@@ -56,8 +54,7 @@ struct Checked {
     found: Found,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default)]
 pub struct Item {
     pub path: Option<String>,
     pub symbol: Option<String>,
@@ -66,12 +63,6 @@ pub struct Item {
     pub end: Option<usize>,
     pub text: String,
     pub replace: Option<String>,
-}
-
-static IN_AHO: AtomicBool = AtomicBool::new(false);
-
-pub fn speak_as_aho() {
-    IN_AHO.store(true, Ordering::Relaxed);
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -83,13 +74,10 @@ enum Action {
 
 impl Action {
     fn words(self) -> &'static [&'static str] {
-        match (IN_AHO.load(Ordering::Relaxed), self) {
-            (false, Self::Add) => &["ard", "note", "add"],
-            (false, Self::List) => &["ard", "note", "list"],
-            (false, Self::Show) => &["ard", "note", "show"],
-            (true, Self::Add) => &["aho", "add", "note"],
-            (true, Self::List) => &["aho", "notes"],
-            (true, Self::Show) => &["aho", "show"],
+        match self {
+            Self::Add => &["aho", "add", "note"],
+            Self::List => &["aho", "notes"],
+            Self::Show => &["aho", "show"],
         }
     }
 
@@ -100,6 +88,22 @@ impl Action {
     fn name(self) -> &'static str {
         self.words()[1]
     }
+}
+
+pub fn in_aho(rest: &[OsString]) -> String {
+    let (first, others) = rest.split_first().unzip();
+    let first = first.and_then(|word| word.to_str()).unwrap_or_default();
+    let others = others.unwrap_or_default();
+    let is_from_input = others.first().is_some_and(|word| word == "-");
+    let words: &[&str] = match first {
+        "add" if is_from_input => &["aho", "add"],
+        "add" => &["aho", "add", "note"],
+        "show" | "rm" => &["aho", first],
+        _ => &["aho", "notes"],
+    };
+    let words = words.iter().map(OsString::from);
+    let args: Vec<OsString> = words.chain(others.iter().cloned()).collect();
+    command_line(&args).unwrap_or_else(|| "aho notes".to_owned())
 }
 
 impl fmt::Display for Action {
@@ -135,26 +139,6 @@ impl Item {
             replace: replace.map(str::to_owned),
             ..Self::default()
         })
-    }
-
-    pub fn parse_lines(text: &str) -> Result<Vec<(usize, Self)>, Error> {
-        let lines = text.lines().enumerate();
-        let lines = lines.filter(|(_, line)| !line.trim().is_empty());
-        let items = lines.map(|(index, line)| {
-            let n = index + 1;
-            let item = serde_json::from_str(line).map_err(|error| {
-                usage(format!(
-                    "line {n} is no note: {error}; each line is an object such as {{\"path\":\
-                     \"src/a.rs\",\"symbol\":\"open_file\",\"text\":\"...\"}}"
-                ))
-            })?;
-            Ok((n, item))
-        });
-        let items: Vec<(usize, Self)> = items.collect::<Result<_, Error>>()?;
-        match items.is_empty() {
-            true => Err(usage("standard input has no notes")),
-            false => Ok(items),
-        }
     }
 
     fn checked_text(&self) -> Result<String, Error> {
@@ -256,7 +240,6 @@ fn add_all(
     });
     Ok(Added {
         notes: notes.collect(),
-        session,
     })
 }
 
@@ -625,7 +608,7 @@ pub fn show(
     Comparison::new(checked, source.as_ref(), session, root, (skip, col), config)
 }
 
-pub fn remove(ids: &[String], session: Option<&str>) -> Result<Removed, Error> {
+pub fn remove(ids: &[String], session: Option<&str>) -> Result<(), Error> {
     let session = Session::of_caller(session)?;
     let store = Store::open()?;
     let mut numbers: Vec<String> = Vec::new();
@@ -644,8 +627,5 @@ pub fn remove(ids: &[String], session: Option<&str>) -> Result<Removed, Error> {
     for note in &notes {
         locked.remove(note)?;
     }
-    Ok(Removed {
-        session,
-        removed: numbers,
-    })
+    Ok(())
 }

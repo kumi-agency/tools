@@ -134,7 +134,7 @@ fn outline(text: &Text) -> Option<Script> {
 }
 
 fn is_theirs(step: &Step) -> bool {
-    let is_one = |command: &Simple| is(command, "ard") || is(command, "aed");
+    let is_one = |command: &Simple| ["ard", "aed", "aho"].iter().any(|name| is(command, name));
     let last = step.commands.last();
     last.is_some_and(|last| is(last, "aed")) || step.commands.iter().all(is_one)
 }

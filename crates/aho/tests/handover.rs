@@ -338,10 +338,27 @@ fn notes_come_along_while_they_hold() {
         all.ends_with("\nnote n1 one.txt:1: holds a number\n"),
         "{all}"
     );
+    work.put("b/two.txt", "2\n");
+    work.ash(&["bind", "lib", "../b"]);
+    work.run(&["add", "note", "../b/two.txt:1", "in the other one"]);
+    let all = work.run(&[]);
+    assert!(
+        all.contains("\nnote n2 @lib/two.txt:1: in the other one\n"),
+        "{all}"
+    );
+    let noted = work.run(&["add", "note", "@lib/two.txt:1", "again"]);
+    assert!(noted.starts_with("noted n3 | @lib/two.txt:1 "), "{noted}");
+    let notes = work.run(&["notes"]);
+    assert!(notes.contains("\nn2 @lib/two.txt:1 "), "{notes}");
+    work.run(&["rm", "n3"]);
+    let missing = ["add", "note", "@lib/three.txt:1", "x"];
+    let missing = work.command(&missing).output().unwrap();
+    let error = String::from_utf8_lossy(&missing.stderr);
+    assert!(error.contains("'@lib/three.txt'"), "{error}");
     work.put("a/one.txt", "9\n");
     let all = work.run(&["--session", "one"]);
     let outdated = "\n1 note about code that has changed: aho --session one notes\n";
-    assert!(all.ends_with(outdated), "{all}");
+    assert!(all.contains(outdated), "{all}");
 }
 
 #[test]
@@ -362,6 +379,10 @@ fn work_in_other_repositories_is_found_without_names() {
     }
     let there = work.run(&["-C", "../b"]);
     assert!(there.contains(&changed), "{there}");
+    work.ash(&["bind", "first", "."]);
+    let named = work.run(&["-C", "../b"]);
+    let changed = "\nchanged in @first: 1 file, +1 -0\n  one.txt +1 -0\n";
+    assert!(named.contains(changed), "{named}");
 }
 
 #[test]

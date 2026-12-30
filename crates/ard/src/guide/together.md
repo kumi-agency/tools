@@ -10,5 +10,5 @@
   pytest, and `aed` the paths that `ard` prints.
 - `ash bind lib ../lib` gives a name to another repository. Then `@lib/a.py` is a path for `ard` and `aed`, and
   `arc push @lib NODE:DIR` sends it. `ard @lib diff` and `ash @lib -- CMD` work there.
-- All four share the session, so set ASH_SESSION rather than `--session`. What `ard note` keeps is in `ash handover`,
-  too.
+- `aho` shows where all of it stands, and `aho add` keeps what would have to be found out again.
+- All five share the session, so set ASH_SESSION rather than `--session`.

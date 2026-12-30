@@ -19,7 +19,6 @@ ash bind web ./web                 # give a directory a name, also for ard and a
 ash @web -- git status --short     # run there; `ash @all` for all names
 ash unbind web                     # take the name away
 ash status                         # where am I, what runs, what ran last
-ash handover                       # where the work stands, after a break or a compaction
 ash end                            # the task is done: end everything, keep the logs
 ash stats                          # how much of all output was shown
 ```

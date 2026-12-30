@@ -547,10 +547,6 @@ fn a_name_stands_for_its_directory() {
     caller.follow(&output, "next: ");
     let error = caller.error(&["read", "@web/nowhere.rs"]);
     assert!(error.contains("'@web/nowhere.rs'"), "{error}");
-    let noted = caller.ard(&["note", "add", "@web/src/a.rs", "of_web", "It is known."]);
-    assert!(noted.contains("| @web/src/a.rs:1-3 "), "{noted}");
-    let noted = caller.ard(&["note", "list"]);
-    assert!(noted.contains("\nn1 @web/src/a.rs:1-3 "), "{noted}");
     let json = caller.json(&["read", "@web/src/a.rs"]);
     assert_eq!(json["data"]["path"], format!("{dir}/src/a.rs"));
 

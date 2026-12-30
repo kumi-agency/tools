@@ -5,7 +5,7 @@ Agent handover: shows where the work of a session stands, and keeps its decision
 ## Install
 
 ```sh
-version=0.1.0
+version=0.4.0
 case "$(uname -sm)" in
   "Darwin arm64") target=aarch64-apple-darwin ;;
   "Linux x86_64") target=x86_64-unknown-linux-musl ;;
@@ -22,7 +22,7 @@ curl -fsSL -O "$url/$name.tar.gz" -O "$url/SHA256SUMS" &&
   ~/.local/bin/aho skills guide > ~/.claude/skills/agent-tools/SKILL.md
 ```
 
-macOS on arm64. Linux on arm64 and x86_64. Windows on x86_64: `aho-0.1.0-x86_64-pc-windows-msvc.zip`.
+macOS on arm64. Linux on arm64 and x86_64. Windows on x86_64: `aho-0.4.0-x86_64-pc-windows-msvc.zip`.
 
 ## Use
 
