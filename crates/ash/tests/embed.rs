@@ -251,7 +251,7 @@ fn texts_are_in_the_name_of_the_program() {
     machine.call(&["start", ".", "60", odd]);
     let text = machine.call(&["wait", "2", "20"]);
     assert!(text.contains("[arc: lines "), "{text}");
-    assert!(text.contains(" Full log: arc log linux#2:"), "{text}");
+    assert!(text.contains(" Full log: arc log linux#2\n"), "{text}");
     texts.push(text);
     machine.call(&["start", ".", "60", "no-such-program"]);
     texts.push(machine.call(&["wait", "3", "20"]));

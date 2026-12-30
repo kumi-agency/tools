@@ -29,4 +29,5 @@ ard bind web ../web           # a name for another repository: ard @web diff, @w
 
 `ard skills COMMAND` prints everything about one: `read`, `outline`, `symbol`, `search`, `diff`, `log`, `blame`,
 `note`, `bind`, `unbind`, and `shims`, `exec` and `env`, which let `cat`, `sed` and `grep` answer like `ard`.
-`ard skills rules` has what holds for all: the marks in the output, exit codes, JSON, options, and work with `ash`.
+`ard skills rules` has what holds for all: the marks in the output, exit codes, JSON, options, and work with
+the other tools.

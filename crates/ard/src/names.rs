@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -5,6 +6,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
@@ -19,6 +21,8 @@ use crate::session;
 
 const KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const RESERVED: &str = "all";
+
+static USED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 type Dirs = BTreeMap<String, PathBuf>;
 
@@ -78,10 +82,70 @@ pub fn expand(arg: &OsStr) -> Result<OsString, Error> {
             shown(&bound.dir)
         )));
     }
+    use_name(&bound);
     let mut whole = revision.to_owned();
     whole.push(bound.dir);
     whole.push(rest);
     Ok(whole)
+}
+
+fn use_name(bound: &Bound) {
+    let Some(dir) = bound.dir.to_str() else {
+        return;
+    };
+    let one = (dir.to_owned(), format!("@{}", bound.name));
+    let mut used = USED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !used.contains(&one) {
+        used.push(one);
+        used.sort_by_key(|(dir, _)| std::cmp::Reverse(dir.len()));
+    }
+}
+
+pub fn use_all() {
+    let names = Names::of_session();
+    let names = names.and_then(|names| all_of(&names));
+    names.iter().flatten().for_each(use_name);
+}
+
+pub fn named(path: &str) -> Cow<'_, str> {
+    if let Cow::Owned(named) = without_revision(path) {
+        return Cow::Owned(named);
+    }
+    if let Some(colon) = colon_after_revision(path.as_bytes())
+        && let Cow::Owned(named) = without_revision(&path[colon + 1..])
+    {
+        return Cow::Owned(format!("{}:{named}", &path[..colon]));
+    }
+    Cow::Borrowed(path)
+}
+
+fn without_revision(path: &str) -> Cow<'_, str> {
+    let used = USED.lock().unwrap_or_else(PoisonError::into_inner);
+    let found = used.iter().find_map(|(dir, name)| {
+        let rest = path.strip_prefix(&**dir)?;
+        let is_below = rest.is_empty() || rest.starts_with(['/', '\\', ':']);
+        is_below.then(|| name.clone() + &rest.replacen('\\', "/", 1))
+    });
+    found.map_or(Cow::Borrowed(path), Cow::Owned)
+}
+
+pub fn named_arg(arg: &OsStr) -> Cow<'_, OsStr> {
+    match arg.to_str().map(named) {
+        Some(Cow::Owned(text)) => Cow::Owned(text.into()),
+        _ => Cow::Borrowed(arg),
+    }
+}
+
+pub fn in_message(message: &str) -> String {
+    let used = USED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut message = message.to_owned();
+    for (dir, name) in used.iter() {
+        for separator in ['/', '\\', '\'', ':'] {
+            let to = if separator == '\\' { '/' } else { separator };
+            message = message.replace(&format!("{dir}{separator}"), &format!("{name}{to}"));
+        }
+    }
+    message
 }
 
 pub fn expand_path(arg: &OsStr) -> Result<OsString, Error> {
@@ -169,7 +233,10 @@ pub fn unbind(name: &str) -> Result<Bound, Error> {
 }
 
 pub fn all() -> Result<Vec<Bound>, Error> {
-    let names = Names::of_session()?;
+    all_of(&Names::of_session()?)
+}
+
+fn all_of(names: &Names) -> Result<Vec<Bound>, Error> {
     let mut all: Vec<Bound> = Vec::new();
     for (dirs, in_ash) in [(names.ash.dirs(), true), (&names.own, false)] {
         for (name, dir) in dirs {

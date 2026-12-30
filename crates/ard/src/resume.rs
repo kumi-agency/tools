@@ -5,6 +5,7 @@ use std::path::Path;
 use crate::config::Overrides;
 use crate::elsewhere;
 use crate::errors::Lines;
+use crate::names::named_arg;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resume {
@@ -121,9 +122,19 @@ pub(crate) fn operand(path: &Path) -> OsString {
     }
 }
 
+fn with_names(args: &[OsString]) -> Vec<OsString> {
+    let pattern = (args.get(1).is_some_and(|command| command == "search")).then_some(2);
+    let args = args.iter().enumerate();
+    args.map(|(index, arg)| match Some(index) == pattern {
+        true => arg.clone(),
+        false => named_arg(arg).into_owned(),
+    })
+    .collect()
+}
+
 #[cfg(not(windows))]
 pub fn command_line(args: &[OsString]) -> Option<String> {
-    let args = elsewhere::command(args);
+    let args = elsewhere::command(&with_names(args));
     let quoted: Vec<String> = args.iter().map(|arg| quote(arg)).collect();
     Some(quoted.join(" "))
 }
@@ -156,7 +167,7 @@ pub(crate) fn shell_word(arg: &OsStr) -> String {
 
 #[cfg(windows)]
 pub fn command_line(args: &[OsString]) -> Option<String> {
-    let args = elsewhere::command(args);
+    let args = elsewhere::command(&with_names(args));
     let quoted: Option<Vec<String>> = args.iter().map(|arg| quote(arg)).collect();
     Some(quoted?.join(" "))
 }

@@ -75,7 +75,7 @@ static FORMS: LazyLock<Vec<Form>> = LazyLock::new(|| {
             Same,
             r"^\s*(?:TRY \d+ )?(?:FAIL|TIMEOUT|ABORT|SIG[A-Z]+|LEAK-FAIL) +\[[^\]]*\](?: +\([^)]*\))? +(?P<name>\S.*)$",
         ),
-        (Pytest, List, Same, r"^(?:FAILED|ERROR) (?P<name>\S+\.py(?:::.+?)?)(?: - .*)?$"),
+        (Pytest, List, Same, r"^(?:FAILED|ERROR) (?P<name>\S+\.py(?:::[^\[]+?(?:\[.*?\])?)?)(?: - .*)?$"),
         (Pytest, Result, Same, r"^(?P<name>\S+\.py::.+?) (?:FAILED|ERROR)\s*(?:\[ *\d+%\])?$"),
         (Pytest, Result, Same, r"^\[gw\d+\] \[ *\d+%\] (?:FAILED|ERROR) (?P<name>\S+\.py::.+?)\s*$"),
         (

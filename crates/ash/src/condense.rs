@@ -18,6 +18,7 @@ pub struct Item {
     pub is_about_passed: bool,
     pub alike: Option<Alike>,
     pub is_finding: bool,
+    pub is_warning: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +50,7 @@ pub fn condense(lines: &[String]) -> Vec<Item> {
             is_about_passed: passed > 0,
             alike: alike.marks.remove(&index),
             is_finding: alike.findings[index],
+            is_warning: alike.warnings[index],
         });
         index += length;
     }
@@ -117,6 +119,7 @@ struct Finding<'a> {
 struct Found {
     gone: Vec<bool>,
     findings: Vec<bool>,
+    warnings: Vec<bool>,
     marks: HashMap<usize, Alike>,
 }
 
@@ -203,6 +206,7 @@ fn alike(lines: &[String]) -> Found {
     let mut found = Found {
         gone: vec![false; lines.len()],
         findings: vec![false; lines.len()],
+        warnings: vec![false; lines.len()],
         marks: HashMap::new(),
     };
     let mut kinds: Vec<Vec<(usize, Finding)>> = Vec::new();
@@ -221,9 +225,11 @@ fn alike(lines: &[String]) -> Found {
             continue;
         };
         let length = finding.length;
-        if finding.weight == Weight::Error {
-            found.findings[index..index + length].fill(true);
-        }
+        let own = match finding.weight {
+            Weight::Error => &mut found.findings,
+            Weight::Warning => &mut found.warnings,
+        };
+        own[index..index + length].fill(true);
         let words = finding.message.split_whitespace().collect::<Vec<_>>();
         let kind = gist(&QUOTED.replace_all(&words.join(" "), "''"));
         let place = *known

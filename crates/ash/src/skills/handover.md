@@ -25,6 +25,7 @@ note src/a.rs:51 open_file: retries only here, 3 times at most
   those where something has run in this session. Outside of a workspace, those directly below count, too.
 - `last check` is the last build or test of each directory. `OUT OF DATE` lists changed files that are newer than
   its end, so its result says nothing about them.
+- Paths below a directory with a name begin with it, as in `changed in @web:` and `note @web/src/a.rs`.
 - `note` is what `ard note add` has kept in this session, if its code is still the same. The others are only
   counted.
 - It has at most 6000 characters, or those of `--max-chars`. Notes come last and are left out first.

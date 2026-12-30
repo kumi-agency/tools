@@ -12,6 +12,7 @@ use crate::config::{Config, Overrides};
 use crate::encoding::TextEncoding;
 use crate::files::with_slashes;
 use crate::model::{Envelope, Error, ErrorCode};
+use crate::names::named;
 use crate::reader::{GAP, line_prefix, line_range, plural, truncation_note};
 use crate::resume::{Resume, command_line, json_args, shell_word};
 
@@ -62,7 +63,7 @@ pub struct SearchResult {
     pub data: SearchData,
     labels: Vec<String>,
     query: Query,
-    lost_context: Option<(PathBuf, Resume)>,
+    pub(super) lost_context: Option<(PathBuf, Resume)>,
     cut: Vec<(PathBuf, Resume)>,
     unreadable_note: Option<String>,
 }
@@ -521,7 +522,7 @@ impl fmt::Display for Line {
 pub(super) fn label(path: &Path) -> String {
     match path.to_str() {
         _ if is_stdin(path) => LABEL.to_owned(),
-        Some(text) if !text.contains(char::is_control) => text.to_owned(),
+        Some(text) if !text.contains(char::is_control) => named(text).into_owned(),
         _ => shell_word(path.as_os_str()),
     }
 }

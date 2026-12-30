@@ -63,6 +63,53 @@ fn nothing_runs_if_something_is_wrong() {
 }
 
 #[test]
+fn what_stands_in_the_wrong_place_is_put_right() {
+    let bench = Bench::new();
+    common::put(&bench.near, "work/a.txt", "a");
+    run(&bench, &["--", "echo", "first"]).ok();
+    for (given, expected) in [
+        ("-n box run -- echo -n x", "arc run -n box -- echo -n x"),
+        ("-nbox run echo x", "arc run -n box echo x"),
+        ("box run echo x", "arc run -n box echo x"),
+        ("-C . run -n box -- pwd", "arc run -n box -C . -- pwd"),
+        ("status -n box", "arc status box"),
+        ("-n box status", "arc status box"),
+        ("log -n box 1", "arc log box#1"),
+        ("wait 1 -n box --timeout 9s", "arc wait box#1 --timeout 9s"),
+        ("push -n box work there", "arc push work box:there"),
+        (
+            "-C work push a.txt box:a.txt",
+            "arc push work/a.txt box:a.txt",
+        ),
+        ("pull -n box a.txt back.txt", "arc pull box:a.txt back.txt"),
+        (
+            "-n box start srv -- sleep 9",
+            "arc start box:srv -- sleep 9",
+        ),
+        ("stop -n box srv", "arc stop box:srv"),
+    ] {
+        let given: Vec<&str> = given.split(' ').collect();
+        let output = bench.arc(&given).failed(125);
+        let (_, command) = output
+            .error
+            .split_once("wrong place\nuse: ")
+            .expect(&output.error);
+        let command = common::slashes(command.trim_end()).replace(['\'', '"'], "");
+        assert_eq!(command, expected, "{given:?}");
+        let words: Vec<&str> = command.split(' ').skip(1).collect();
+        bench.arc(&words).ok();
+    }
+    bench
+        .arc(&["run", "box", "echo", "x"])
+        .failed(125)
+        .says("name the node with -n\nuse: arc run -n box echo x\n");
+    bench
+        .arc(&["run", "@box", "--", "echo", "x"])
+        .failed(125)
+        .says("use: arc run -n box -- echo x\n");
+}
+
+#[test]
 fn a_directory_counts_from_the_workdir() {
     let bench = Bench::new();
     bench.put("work/api/file", "");
@@ -168,7 +215,7 @@ fn long_output_is_folded_on_the_other_side() {
     output
         .says("error: it broke")
         .says("[arc: ")
-        .says("arc log box#2:");
+        .says("arc log box#2");
     let lines = bench.arc(&["log", "box#2:1-50"]).ok();
     assert_eq!(lines.out.matches("\nline ").count(), 50, "{lines:?}");
     let raw = bench.arc(&["log", "box#2", "--raw"]).ok();

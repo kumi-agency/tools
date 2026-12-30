@@ -53,7 +53,7 @@ fn one_guide_leads_to_all_tools() {
         "{guide}"
     );
     assert!(guide.contains("\n`ard` "), "{guide}");
-    assert!(guide.contains("`TOOL --help`"), "{guide}");
+    assert!(guide.contains("`TOOL COMMAND --help`"), "{guide}");
 }
 
 #[test]
@@ -74,7 +74,7 @@ fn the_skill_of_the_program_is_short_and_leads_to_the_others() {
         "`-N` leaves the numbers out of `read`",
         "marked `block`",
         "2>&1 | ard",
-        "build and test with `ash run`",
+        "build and test with `ash`",
         "`set -o pipefail`",
         "Exit codes: 0",
         "`--max-chars N`",
@@ -215,6 +215,7 @@ fn project() -> Repo {
         "ci.yml",
         "jobs:\n  test:\n    steps:\n      - uses: checkout\n      - run: cargo test\n",
     );
+    repo.write("tests/a.py", "def test_x():\n    pass\n");
     repo.write(
         "out.log",
         "line\n".repeat(9000) + "error: it failed\nthe end\n",

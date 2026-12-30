@@ -11,6 +11,7 @@ ard symbol README.md Installing     # a section of a document
 ard symbol ci.yml 'jobs.test.steps[1]'   # a part of a file with data
 ard symbol HEAD~3:src/a.rs open_file     # as it was three commits ago
 ard symbol src/a.rs:41 src/b.rs:9:5      # the functions around these lines
+ard symbol tests/a.py::test_x            # a test as pytest names it
 ```
 
 The first of several arguments is the path if there is such a file or directory, or else
@@ -53,6 +54,8 @@ of them is printed once.
 
 - Of a function of 100 lines or more, only the `block` around the line is printed, or else
   20 lines on each side of it.
+- The names that pytest prints for tests can stand next to them, also with the parameters, as in
+  `'tests/a.py::TestA::test_x[1-2]'`.
 - A line outside of all functions and types is reported with the command that shows what is
   near it, and the exit code is 1.
 

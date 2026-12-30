@@ -2,6 +2,7 @@
 pub mod background;
 #[doc(hidden)]
 pub mod capture;
+mod causes;
 #[doc(hidden)]
 pub mod chosen;
 #[doc(hidden)]

@@ -24,10 +24,11 @@ ash end                            # the task is done: end everything, keep the 
 ash stats                          # how much of all output was shown
 ```
 
-- Leave out `| tail`, `| head` and `2>&1`. To see more, use the `ash log` command that is printed, and do not run it again.
+- Leave out `| tail`, `| head` and `2>&1`: behind a pipe, a failed test counts as passed. If you need more than is
+  shown, use `ash log`, and do not run it again.
 - For what only a shell can do, such as `$VAR`, `*.rs` or `for`, use `--shell '...'`.
 - Exit code 75: it takes more than 15 seconds and goes on. Use the `ash wait` command that is printed.
 - After a change, test in the same call: `aed apply FILE <<'AED' && ash again`.
 
 `ash skills COMMAND` prints everything about one command. `ash skills rules` has what holds for all: several
-directories, exit codes, JSON, options, and work with `ard` and `aed`.
+directories, exit codes, JSON, options, and work with the other tools.

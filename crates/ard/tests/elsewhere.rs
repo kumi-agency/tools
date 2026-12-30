@@ -423,10 +423,25 @@ fn the_option_for_a_directory_comes_first() {
     let here = git("place", "here");
     let caller = Caller::at(&here, &here.root);
     let error = caller.error(&["diff", "-C", "src"]);
-    let tip = "tip: -C DIR comes before the command, as in 'ard -C DIR ";
-    assert!(error.contains(&format!("{tip}diff'")), "{error}");
-    let error = caller.error(&["search", "x", "-C", "src"]);
-    assert!(error.contains(&format!("{tip}search'")), "{error}");
+    let tip = "\n  tip: -C DIR comes before the command; use: ";
+    assert!(
+        error.contains(&format!("{tip}ard -C src diff\n")),
+        "{error}"
+    );
+    caller.follow(&error, "  tip: -C DIR comes before the command; use: ");
+    let error = caller.error(&["search", "of_here", "-C", "src", "-l"]);
+    let command = "ard -C src search of_here -l\n";
+    assert!(error.contains(&format!("{tip}{command}")), "{error}");
+    let error = caller.error(&["read", "-Csrc", "a.rs"]);
+    assert!(
+        error.contains(&format!("{tip}ard -C src read a.rs\n")),
+        "{error}"
+    );
+    let error = caller.error(&["diff", ".", "src"]);
+    assert_eq!(
+        error,
+        "error: 'ard diff' takes one directory\nuse: ard diff && ard -C src diff\n"
+    );
     let error = caller.error(&["-C", "nowhere", "diff"]);
     assert!(
         error.starts_with("error: cannot go to 'nowhere': "),
@@ -500,10 +515,9 @@ fn a_name_stands_for_its_directory() {
         "src/a.rs:1",
         "HEAD~1:@web/gone.txt",
     ]);
-    let expected = format!(
-        "{dir}/src/a.rs:1 of 3\n1\tfn of_web() {{\nsrc/a.rs:1 of 3\n1\tfn of_here() {{\n\
-         HEAD~1:{dir}/gone.txt:1 of 1\n1\tit was here\n"
-    );
+    let expected = "@web/src/a.rs:1 of 3\n1\tfn of_web() {\nsrc/a.rs:1 of 3\n1\tfn of_here() {\n\
+         HEAD~1:@web/gone.txt:1 of 1\n1\tit was here\n"
+        .to_string();
     assert_eq!(output, expected);
     let output = caller.ard(&["search", "of_", "@web", "src"]);
     assert!(output.starts_with("2 matches in 2 files\n"), "{output}");
@@ -515,9 +529,30 @@ fn a_name_stands_for_its_directory() {
         &["outline", "@web"],
         &["symbol", "@web", "of_web"],
         &["symbol", "of_web", "@web"],
+        &["search", "of_web", "@web"],
+        &["search", "-l", "of_web", "@web"],
+        &["outline", "@web/src/a.rs", "src/a.rs"],
     ] {
-        assert!(caller.ard(args).contains("web"), "{args:?}");
+        let output = caller.ard(args);
+        assert!(output.contains("@web"), "{args:?}: {output}");
+        assert!(!output.contains(dir), "{args:?}: {output}");
     }
+    let output = caller.ard(&["log", "@web", "-n", "1"]);
+    assert!(
+        caller.follow(&output, "next: ").contains(" First of web"),
+        "{output}"
+    );
+    let output = caller.ard(&["read", "@web/src/a.rs", "--max-chars", "15"]);
+    assert!(!output.contains(dir), "{output}");
+    caller.follow(&output, "next: ");
+    let error = caller.error(&["read", "@web/nowhere.rs"]);
+    assert!(error.contains("'@web/nowhere.rs'"), "{error}");
+    let noted = caller.ard(&["note", "add", "@web/src/a.rs", "of_web", "It is known."]);
+    assert!(noted.contains("| @web/src/a.rs:1-3 "), "{noted}");
+    let noted = caller.ard(&["note", "list"]);
+    assert!(noted.contains("\nn1 @web/src/a.rs:1-3 "), "{noted}");
+    let json = caller.json(&["read", "@web/src/a.rs"]);
+    assert_eq!(json["data"]["path"], format!("{dir}/src/a.rs"));
 
     let other = Caller::at(&here, &here.root)
         .in_session(&folder, "two")
@@ -821,4 +856,38 @@ fn a_whole_path_in_the_current_repository_is_shown_as_before() {
     let file = whole(&here, "src/a.rs");
     let output = caller.ard(&["diff", &file]);
     assert!(output.starts_with("src/a.rs | +1 -1"), "{output}");
+}
+
+#[test]
+fn the_name_that_pytest_gives_a_test_is_a_symbol() {
+    let (here, web) = (git("pytest", "here"), git("pytest", "web"));
+    let text =
+        "def test_x():\n    assert 1\n\n\nclass TestA:\n    def test_x(self):\n        assert 2\n";
+    here.write("tests/a.py", text);
+    web.write("tests/b.py", text);
+    let folder = directory("elsewhere_pytest_session");
+    let caller = Caller::at(&here, &here.root)
+        .in_session(&folder, "pytest")
+        .with("PATH", path_without_ash());
+    caller.ard(&["bind", "web", "../web"]);
+    let plain = caller.ard(&["symbol", "tests/a.py", "::test_x"]);
+    let member = caller.ard(&["symbol", "tests/a.py", "::TestA::test_x"]);
+    for (id, expected) in [
+        ("tests/a.py::TestA::test_x", &member),
+        ("tests/a.py::TestA::test_x[ a - b::c ]", &member),
+        ("tests/a.py::test_x", &plain),
+        ("tests/a.py::test_x[1]", &plain),
+    ] {
+        assert_eq!(&caller.ard(&["symbol", id]), expected, "{id}");
+    }
+    let ids = [
+        "symbol",
+        "tests/a.py::TestA::test_x[1]",
+        "@web/tests/b.py::test_x",
+    ];
+    let both = caller.ard(&ids);
+    assert!(both.contains("tests/a.py:6-7 | "), "{both}");
+    assert!(both.contains("@web/tests/b.py:1-2 | "), "{both}");
+    let none = caller.output(&["symbol", "tests/a.py::test_y"]);
+    assert_eq!(none.status.code(), Some(1));
 }

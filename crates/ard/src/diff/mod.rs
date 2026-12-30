@@ -25,6 +25,7 @@ use crate::budget::{Budget, elide_middle};
 use crate::config::{Config, Overrides};
 use crate::language::Language;
 use crate::model::{Envelope, Error, ErrorCode};
+use crate::names::named;
 use crate::reader::{encoding_note, header_path, on_one_line, plural, truncation_note};
 use crate::resume::{command_line, json_args, operand, shell_word};
 use crate::similar;
@@ -1181,7 +1182,7 @@ fn counts(file: &FileData) -> Option<String> {
 
 fn label(path: &Path) -> String {
     match path.to_str() {
-        Some(text) if !text.contains(char::is_control) => text.to_owned(),
+        Some(text) if !text.contains(char::is_control) => named(text).into_owned(),
         _ => shell_word(path.as_os_str()),
     }
 }

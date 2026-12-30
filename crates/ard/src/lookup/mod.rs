@@ -1,4 +1,5 @@
 pub mod lines;
+pub mod of_tests;
 mod words;
 
 use std::borrow::Cow;
@@ -219,7 +220,7 @@ impl Candidate {
     }
 
     fn place(&self) -> String {
-        let path = crate::reader::on_one_line(&self.path);
+        let path = crate::reader::path_on_one_line(&self.path);
         format!("{path}:{}", line_range(self.start, self.end))
     }
 }

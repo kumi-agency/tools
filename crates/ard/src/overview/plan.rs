@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BinaryHeap, HashSet};
 use std::path::Path;
 
 use super::tree::{Directory, File, Tree};
-use crate::reader::{on_one_line, plural};
+use crate::reader::{on_one_line, path_on_one_line, plural};
 
 const MOST_FOR_ALL: (usize, usize) = (3, 4);
 const MOST_FOR_SOME: (usize, usize) = (3, 5);
@@ -221,7 +221,7 @@ pub fn heading(directory: &Directory) -> String {
 }
 
 fn directory_name(directory: &Directory) -> String {
-    let path = on_one_line(&directory.path.to_string_lossy());
+    let path = path_on_one_line(&directory.path.to_string_lossy());
     path + std::path::MAIN_SEPARATOR_STR
 }
 

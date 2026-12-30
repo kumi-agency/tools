@@ -9,7 +9,7 @@ use crate::config::{Config, Overrides};
 use crate::history::version::Version;
 use crate::language::Language;
 use crate::model::{Envelope, Error, ErrorCode};
-use crate::reader::{self, ReadData, Reading, Span, on_one_line, plural};
+use crate::reader::{self, ReadData, Reading, Span, path_on_one_line, plural};
 use crate::resume::{command_line, json_args, operand, push_limits};
 
 const MAX_NEXT_PLACES: usize = 10;
@@ -321,7 +321,7 @@ pub(crate) fn push_next(out: &mut String, rest: &[Place], limits: &Overrides) {
     }
     if let Some(place) = later.first() {
         let count = plural(later.len(), "more file");
-        let path = on_one_line(&place.path.to_string_lossy());
+        let path = path_on_one_line(&place.path.to_string_lossy());
         let _ = writeln!(out, "then: {count}, from {path} on");
     }
 }

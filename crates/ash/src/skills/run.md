@@ -61,12 +61,18 @@ several lines. A `$` or a `\` elsewhere is refused. The message names the line.
   end. If no line looks like one, `ash` says so.
 - Every failed test that the log names is shown, or listed with its line. If there is no room, the
   last line says how many are missing.
+- Of many failed tests of pytest or Cargo, those with the same reason stand together, each by its whole
+  name with its line in the log, and the reason stands once below them.
 - `[ash: result file]` and the lines with `|` below it have the reason from the XML files of Gradle
   or Maven, so there is no need to open these. Tests that the log does not name, as with `gradle
   -q`, come first. Only files written during the run count. If none has the reason, a line says so.
-- A longer success is shown up to `--max-chars`, or else its last 20 lines.
-- `[ash: lines 22-240 left out]` marks what is missing. `ash log 12:22-240` prints it. Tests that
-  have passed are only counted. `[ash: 24 more like this: src/a.rs:2:15, 3:15]` has the places of
+- Of tests that have passed, only what the tool counts at the end and its warnings are shown, and
+  what else was printed, up to 20 lines.
+- Any other longer success is shown up to `--max-chars`, or else its last 20 lines.
+- `[ash: lines 22-240 left out]` marks what is missing. `ash log 12:22-240` prints it.
+- `Full log: ash log 12:22-240` at the end leads to the first error that is not shown. Without lines
+  behind the number, every error that was found is shown.
+- `[ash: 24 more like this: src/a.rs:2:15, 3:15]` has the places of
   the same warning.
 - What only `ard` or `aed` print is shown as it is, up to 30000 characters for the whole call.
 - If the same command has failed here before, only the failures that are new or different are shown,

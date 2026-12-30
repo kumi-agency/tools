@@ -563,7 +563,7 @@ fn is_option(arg: &OsStr) -> bool {
     bytes.len() > 1 && bytes[0] == b'-'
 }
 
-fn option<'a>(known: &[&'a Arg], arg: &OsStr) -> Option<(&'a Arg, usize)> {
+pub fn option<'a>(known: &[&'a Arg], arg: &OsStr) -> Option<(&'a Arg, usize)> {
     let text = arg.to_string_lossy();
     let (option, has_value) = match text.strip_prefix("--") {
         Some(long) => {

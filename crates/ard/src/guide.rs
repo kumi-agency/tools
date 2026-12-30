@@ -9,6 +9,8 @@ pub const NAME: &str = "guide";
 const HEAD: &str = include_str!("guide/head.md");
 const TAIL: &str = include_str!("guide/tail.md");
 
+pub const WITH_OTHERS: (&str, &str) = ("{{together}}", include_str!("guide/together.md"));
+
 const PARTS: [(&str, &str, &str); 4] = [
     (
         "ard",
@@ -102,10 +104,10 @@ mod tests {
         assert!(all.starts_with("---\nname: agent-tools\ndescription: ard reads "));
         assert!(all.contains("\n---\n\n# ard, aed, ash and arc\n"), "{all}");
         assert!(
-            all.ends_with("about one command.\n") && !all.contains("{{"),
+            all.ends_with("do not start it again.\n") && !all.contains("{{"),
             "{all}"
         );
-        assert!(all.chars().count() < 3200, "{}", all.chars().count());
+        assert!(all.chars().count() <= 2733, "{}", all.chars().count());
         let description = all.lines().nth(2).unwrap();
         assert!(!description["description: ".len()..].contains(": "));
         let one = text(|name| name == "ard");

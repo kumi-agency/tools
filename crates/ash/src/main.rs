@@ -20,6 +20,10 @@ fn main() -> ExitCode {
     ash::embed::init();
     let mut args: Vec<OsString> = std::env::args_os().collect();
     let as_given = args.clone();
+    if let Some(message) = hints::for_place(&args, &Cli::definition()) {
+        let is_json = args.iter().any(|arg| arg == "--json");
+        return Response::refused(None, Error::usage(message), is_json).print();
+    }
     args = cli::replace_slot(args);
     let mut definition = Cli::definition();
     let mut given = cli::given_command(&definition, &args);

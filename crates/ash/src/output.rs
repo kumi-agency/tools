@@ -450,10 +450,13 @@ impl Target {
         if let Some(line) = body.cut_error {
             text += &format!("Line {line} was cut: {}. ", log(&format!(":{line}")));
         }
-        text += &match body.gap() {
-            Some((start, end)) => format!("Full log: {}", log(&format!(":{start}-{end}"))),
-            None => format!("Full log: {}", log(" --raw")),
+        let of = match (body.unshown, body.gap()) {
+            (_, Some((start, end))) if self.is_chosen => format!(":{start}-{end}"),
+            (Some((start, end)), _) if self.kind() == Kind::Failure => format!(":{start}-{end}"),
+            (_, Some(_)) => String::new(),
+            (_, None) => " --raw".to_owned(),
         };
+        text += &format!("Full log: {}", log(&of));
         text
     }
 

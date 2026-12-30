@@ -25,8 +25,9 @@ arc node doctor linux                      # what is wrong with it
   and use `--shell '...'` for `$VAR`, `*.rs` or `for`.
 - Exit code 75: the job goes on, also without a connection. Use the `arc wait` command that is printed, and never
   start it again. 125 is `arc` itself, or a node that does not answer.
-- Leave out `| tail` and `2>&1`. The whole log stays on the node: use the `arc log` command that is printed.
+- Leave out `| tail` and `2>&1`: behind a pipe, a failed test counts as passed. The whole log stays on the node,
+  for `arc log` if you need more.
 - Push each worktree into a directory of its own.
 
 `arc skills COMMAND` prints everything about one command. `arc skills rules` has what holds for all: several nodes,
-paths, secrets, other agents, exit codes, JSON and options.
+paths, secrets, other agents, exit codes, JSON, options, and work with the other tools.

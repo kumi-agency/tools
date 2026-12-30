@@ -3,11 +3,7 @@
 The first line of a result has the number of the run, the whole path and the result. The exit code is that
 of the command. `ash` is no shell and no sandbox.
 
-## With the other two, if they are installed
-
-- Read code and history with `ard`, change files with `aed`, build and test with `ash run`.
-- Call `ard` and `aed` directly, not through `ash run`, and do not pipe a build or test into `ard`: `ash` keeps the exit code and the whole log.
-- After a change, test in the same call: `aed apply FILE <<'AED' && ash again`.
+{{together}}
 
 ## How to work with it
 
@@ -16,9 +12,10 @@ of the command. `ash` is no shell and no sandbox.
 - With names, say what to test again: `ash @web again`.
 - After `--`, every argument reaches the program as it is.
 - Quote a whole command line with `&&`, `|` or `>`, or your own shell takes these.
-- Do not add `| tail`, `| head` or `2>&1`. Long output is cut for you, around the lines that
-  look like errors.
-- Do not run a command again to see more of its output: use the `ash log` command that is printed.
+- Do not add `| tail`, `| head` or `2>&1`: behind a pipe, a failed test counts as passed, and `&&`
+  goes on. Long output is cut for you, around the lines that look like errors.
+- Do not run a command again to see more of its output: use `ash log`. `Full log:` at the end only
+  says where the rest is, so read it only if something is missing.
 - A command that fails again shows only the failures that are new or different, and one line for
   each of the others. `--full` shows everything.
 - For anything only a shell can do, such as `$VAR`, `*.rs` or `for`, use `--shell '...'`.

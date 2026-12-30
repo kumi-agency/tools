@@ -104,6 +104,49 @@ pub fn locate(path: &Path) -> Result<Option<Named>, Problem> {
     }))
 }
 
+pub fn shorter(real: &Path) -> Option<PathBuf> {
+    let known = known();
+    let all = [&known.ash, &known.ard].into_iter();
+    let all = all.filter_map(|answer| match answer {
+        Answer::Names(names) => Some(names),
+        _ => None,
+    });
+    let of = |(name, dir): (&String, &PathBuf)| {
+        let dir = fs::canonicalize(dir).ok()?;
+        let rest = real.strip_prefix(&dir).ok()?;
+        let path = Path::new(&format!("@{name}")).join(rest);
+        let is_right = locate(&path).ok()??.whole == real;
+        is_right.then_some((dir.as_os_str().len(), path))
+    };
+    let found = all.flatten().filter_map(of);
+    found.max().map(|(_, path)| slashed(&path))
+}
+
+pub fn slashed(path: &Path) -> PathBuf {
+    match path.to_str() {
+        Some(text) if cfg!(windows) => text.replace('\\', "/").into(),
+        _ => path.to_owned(),
+    }
+}
+
+pub fn to_bind(dir: &Path) -> Option<(&'static str, String)> {
+    let known = known();
+    let program = match (&known.ash, &known.ard) {
+        (Answer::Names(_), _) => "ash",
+        (_, Answer::Names(_)) => "ard",
+        _ => return None,
+    };
+    let last = dir.file_name()?.to_str()?.to_lowercase();
+    Some((
+        program,
+        if is_name(&last) {
+            last
+        } else {
+            "dir".to_owned()
+        },
+    ))
+}
+
 fn no_name(path: &Path) -> Option<Problem> {
     let mut parts = path.components();
     let Some(Component::Normal(first)) = parts.next() else {

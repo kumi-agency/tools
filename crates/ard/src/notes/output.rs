@@ -12,7 +12,7 @@ use crate::config::{Config, Overrides};
 use crate::diff::lines::{self, Hunk};
 use crate::errors::Lines;
 use crate::model::{Envelope, Error, ErrorCode};
-use crate::reader::{line_range, on_one_line, plural};
+use crate::reader::{line_range, on_one_line, path_on_one_line, plural};
 use crate::resume::{command_line, json_args, operand, push_limits};
 use crate::session::{self, Session};
 
@@ -107,7 +107,7 @@ impl Checked {
     }
 
     fn shown_place(&self) -> String {
-        on_one_line(&self.place().to_string_lossy())
+        path_on_one_line(&self.place().to_string_lossy())
     }
 
     fn subject(&self) -> String {

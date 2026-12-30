@@ -31,12 +31,7 @@ Exit codes: 0 success, even if cut short; 1 nothing found; 2 error, such as wron
 file that is unreadable, binary or of an unsupported language; 3 several symbols have the
 name: take a longer one from the list, or add `--line N`.
 
-## With the other two, if they are installed
-
-- Read code and history with `ard`, change files with `aed`, build and test with `ash run`.
-- Call `ard` and `aed` directly, not through `ash run`. Do not pipe a build or test into
-  `ard`: `ash` keeps the exit code and the whole log.
-- After a change, test in the same call: `aed apply FILE <<'AED' && ash again`.
+{{together}}
 
 Without `ash`, `cargo test 2>&1 | ard` shows the start, the end and the errors. The rest is
 gone, and so is the exit code, unless `set -o pipefail` is on. This keeps both:

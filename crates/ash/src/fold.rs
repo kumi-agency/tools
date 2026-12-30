@@ -14,6 +14,7 @@ use serde::Deserialize;
 use crate::capture::{Part, open_log};
 use crate::failures::{self, Finder};
 use crate::focus::{self, Whole};
+use crate::passing;
 use crate::results::{Shown as Reasons, Text as ReasonText};
 use crate::secrets::Secrets;
 use crate::voice::name;
@@ -44,6 +45,7 @@ pub struct Body {
     pub reason_chars: usize,
     pub cut_line: Option<usize>,
     pub cut_error: Option<usize>,
+    pub unshown: Option<(usize, usize)>,
     pub problem: Option<String>,
 }
 
@@ -165,6 +167,12 @@ pub fn fold(
     if let Some(body) = &whole
         && body.text.chars().count() - body.added <= SHORT
     {
+        if kind == Kind::Success && passing::has_count(&lines_of(&body.text)) {
+            let folded = guarded(|| focused(&reasons, log, secrets, kind, max, &hint));
+            if folded.is_ok() {
+                return better(folded, whole, log, secrets, max, hint);
+            }
+        }
         return Ok(whole.unwrap_or_default());
     }
     if is_binary(log)? {
@@ -213,6 +221,10 @@ pub fn as_it_is(
         body.text.clear();
     }
     Ok(Some(body))
+}
+
+fn lines_of(text: &str) -> Vec<String> {
+    text.lines().map(str::to_owned).collect()
 }
 
 fn better(
@@ -352,6 +364,9 @@ fn read_whole(log: &Path, secrets: &Secrets) -> io::Result<Option<Whole>> {
         first: first_line(log)?,
         lines: Vec::new(),
         errors: Vec::new(),
+        told: Vec::new(),
+        unsaid: Vec::new(),
+        titles: Default::default(),
     };
     each_line(log, secrets, |_, line| {
         let mut text = line.text.into_owned();
@@ -368,6 +383,8 @@ fn read_whole(log: &Path, secrets: &Secrets) -> io::Result<Option<Whole>> {
         whole.lines.push(text);
         ControlFlow::Continue(())
     })?;
+    whole.told = vec![false; whole.lines.len()];
+    whole.unsaid = whole.told.clone();
     Ok(Some(whole))
 }
 
@@ -495,6 +512,7 @@ fn limits(max: usize) -> ard_config::Config {
         max_chars: max.try_into().unwrap_or(ard_config::DEFAULT_MAX_CHARS),
         max_line_len: ard_config::DEFAULT_MAX_LINE_LEN,
         max_matches: ard_config::DEFAULT_MAX_MATCHES,
+        is_limit_given: false,
         passthrough: false,
         no_line_numbers: true,
         raw: false,

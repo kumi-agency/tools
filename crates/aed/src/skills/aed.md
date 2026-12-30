@@ -32,7 +32,7 @@ aed undo ID src/a.rs src/b.rs        # take a change back
 - Name every file on the command line, and quote the word: `<<'AED'`.
 - Put all changes of one task into one command. To move code, use `@@ move`; do not type it again.
 - If it fails, nothing is written. Run the `aed retry` command that it prints, with only what was wrong.
-- Only files below the current directory can be changed, or those of `--root DIR` or of a name: `@lib/src/a.rs`.
+- Only files below the current directory can be changed, or those of another one with a name: `@lib/src/a.rs`.
 
 `aed skills COMMAND` prints everything about one: `apply` has all edits, `replace`, `rename`, `diff`, `retry`, `undo`.
-`aed skills rules` has what holds for all: protected files, other repositories, exit codes, options, and work with `ash`.
+`aed skills rules` has what holds for all: protected files, other repositories, exit codes, options, and work with the other tools.

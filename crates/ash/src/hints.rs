@@ -7,6 +7,8 @@ use ash::config::variable;
 use ash::model::exit;
 use ash::output::Target;
 use ash::program;
+use ash::session::is_name;
+use ash::targets::split_name;
 use ash::text::{Text, command_line};
 use clap::Command;
 
@@ -16,6 +18,86 @@ fn ash(args: &[&str], rest: &[OsString]) -> String {
     let args = ["ash"].iter().chain(args).map(OsString::from);
     let args: Vec<OsString> = args.chain(rest.iter().cloned()).collect();
     command_line(&args)
+}
+
+const WITH_DIRECTORY: [&str; 3] = ["run", "start", "eval"];
+
+fn in_directory(verb: &str, dir: &OsString, rest: &[OsString]) -> String {
+    let rest = &rest[usize::from(rest.first().is_some_and(|arg| arg == dir))..];
+    match verb {
+        verb if WITH_DIRECTORY.contains(&verb) => {
+            let dir = dir.to_string_lossy();
+            ash(&[verb, "-C", &dir], rest)
+        }
+        "again" => {
+            let path = Path::new(dir);
+            if let Some((name, _)) = split_name(path) {
+                return ash(&[&format!("@{name}"), "again"], rest);
+            }
+            let last = path.canonicalize().ok();
+            let last = last.as_deref().and_then(Path::file_name);
+            let last = last.map(|name| name.to_string_lossy().to_lowercase());
+            let name = last.filter(|name| is_name(name)).unwrap_or("dir".into());
+            let bind = ash(&["bind", &name], std::slice::from_ref(dir));
+            let again = ash(&[&format!("@{name}"), "again"], rest);
+            format!("{bind} && {again}")
+        }
+        "use" => ash(&["use"], std::slice::from_ref(dir)),
+        "status" | "handover" | "end" | "stats" => ash(&[verb], rest),
+        verb => ash(&[verb], rest),
+    }
+}
+
+fn without_directory(args: &[OsString]) -> Option<(OsString, Vec<OsString>)> {
+    let end = args.iter().position(|arg| arg == "--");
+    let before = &args[..end.unwrap_or(args.len())];
+    let given = |arg: &OsString| arg.to_str()?.strip_prefix("-C").map(str::to_owned);
+    let at = before.iter().position(|arg| given(arg).is_some())?;
+    let (dir, count) = match given(&args[at])? {
+        dir if dir.is_empty() => (before.get(at + 1)?.clone(), 2),
+        dir => (dir.into(), 1),
+    };
+    Some((dir, [&args[..at], &args[at + count..]].concat()))
+}
+
+pub fn for_place(args: &[OsString], cli: &Command) -> Option<String> {
+    let first = args.get(1)?.to_str()?;
+    let is_verb = |word: &OsString| {
+        let mut verbs = cli.get_subcommands().map(Command::get_name);
+        word.to_str()
+            .is_some_and(|word| verbs.any(|verb| verb == word))
+    };
+    if first.starts_with("-C") {
+        let (dir, rest) = without_directory(args)?;
+        let command = match rest.get(1).filter(|word| is_verb(word)) {
+            Some(verb) => in_directory(verb.to_str()?, &dir, &rest[2..]),
+            None => {
+                let dir = dir.to_string_lossy();
+                ash(&["run", "-C", &dir], rest.get(1..).unwrap_or_default())
+            }
+        };
+        return Some(format!("'-C' comes after a command of ash\nuse: {command}"));
+    }
+    if first.starts_with('@') {
+        let (dir, verb) = (args.get(1)?, args.get(2)?);
+        if !is_verb(verb) || verb == "again" {
+            return None;
+        }
+        let verb = verb.to_str()?;
+        let command = in_directory(verb, dir, &args[3..]);
+        let program = ash(&[first, "--", verb], &args[3..]);
+        return Some(format!(
+            "'{verb}' is a command of ash, and after a name comes a program\nuse: {command}\n\
+             to run the program {verb}: {program}"
+        ));
+    }
+    let verb = args.get(1).filter(|word| is_verb(word))?.to_str()?;
+    if WITH_DIRECTORY.contains(&verb) {
+        return None;
+    }
+    let (dir, rest) = without_directory(&args[2..])?;
+    let command = in_directory(verb, &dir, &rest);
+    Some(format!("'ash {verb}' does not take '-C'\nuse: {command}"))
 }
 
 pub fn for_unknown(name: &str, rest: &[OsString], cli: &Command) -> Option<String> {

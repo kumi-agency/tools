@@ -177,6 +177,91 @@ fn how_to_create(rest: &[OsString]) -> Problem {
     ))
 }
 
+const COMMANDS: [(&str, usize); 6] = [
+    ("apply", 0),
+    ("diff", 0),
+    ("retry", 1),
+    ("undo", 1),
+    ("replace", 2),
+    ("rename", 2),
+];
+
+fn for_place(args: &[OsString]) -> Option<Problem> {
+    const WITH_VALUE: [&str; 6] = [
+        "--root",
+        "--encoding",
+        "--max-chars",
+        "--count",
+        "--mark",
+        "--file",
+    ];
+    let mut place: Option<OsString> = None;
+    let mut verb: Option<(&str, usize)> = None;
+    let mut words: Vec<OsString> = Vec::new();
+    let mut is_after_dashes = false;
+    let mut rest = args[1..].iter();
+    while let Some(arg) = rest.next() {
+        let text = arg.to_string_lossy();
+        if is_after_dashes {
+            words.push(arg.clone());
+        } else if text == "--" {
+            is_after_dashes = true;
+            words.push(arg.clone());
+        } else if let Some(dir) = text.strip_prefix("-C").filter(|_| place.is_none()) {
+            place = Some(match dir {
+                "" => rest.next()?.clone(),
+                dir => dir.into(),
+            });
+        } else if WITH_VALUE.contains(&&*text) {
+            words.extend([arg.clone(), rest.next()?.clone()]);
+        } else if verb.is_none() && !text.starts_with('-') {
+            if text.starts_with('@') && place.is_none() {
+                place = Some(arg.clone());
+                continue;
+            }
+            let found = COMMANDS.iter().find(|(name, _)| *name == text)?;
+            verb = Some(*found);
+        } else {
+            words.push(arg.clone());
+        }
+    }
+    let ((verb, before), place) = (verb?, place?);
+    let is_name = names::split(Path::new(&place)).is_some();
+    if !is_name && !Path::new(&place).is_dir() {
+        return None;
+    }
+    let mut command: Vec<OsString> = vec!["aed".into(), verb.into()];
+    if !is_name {
+        command.extend(["--root".into(), place.clone()]);
+    }
+    let mut left = before;
+    let mut takes_value = false;
+    let mut is_after_dashes = false;
+    for word in words {
+        let text = word.to_string_lossy();
+        let is_value = std::mem::replace(&mut takes_value, false);
+        let is_option = !is_after_dashes && text.starts_with('-');
+        if is_value || is_option {
+            takes_value = !is_value && WITH_VALUE.contains(&&*text);
+            is_after_dashes |= text == "--";
+        } else if left > 0 {
+            left -= 1;
+        } else if !Path::new(&word).is_absolute() && !text.starts_with('@') {
+            command.push(names::slashed(&Path::new(&place).join(&word)).into());
+            continue;
+        }
+        command.push(word);
+    }
+    let command = ard::resume::command_line(&command)?;
+    let input = match verb {
+        "apply" | "diff" | "retry" => " <<'AED'",
+        _ => "",
+    };
+    Some(Problem::usage(format!(
+        "aed has no option for a directory, which is part of the path\nuse: {command}{input}"
+    )))
+}
+
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().collect();
     let command = command_of(&args);
@@ -221,6 +306,9 @@ fn main() -> ExitCode {
                     });
                 }
                 _ => {}
+            }
+            if let Some(problem) = for_place(&args) {
+                return print(&refused(&problem, is_json));
             }
             let message = error.to_string();
             let message = message.trim().strip_prefix("error: ").unwrap_or(&message);

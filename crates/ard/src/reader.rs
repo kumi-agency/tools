@@ -14,6 +14,7 @@ use crate::encoding;
 use crate::errors::Lines;
 use crate::language::Language;
 use crate::model::{Envelope, Error, ErrorCode};
+use crate::names::named;
 use crate::resume::{self, Resume, command_line, json_args};
 use crate::syntax;
 
@@ -338,7 +339,7 @@ pub(crate) fn binary(path: &Path) -> Error {
 }
 
 pub(crate) fn header_path(path: &str) -> String {
-    let escaped = on_one_line(path);
+    let escaped = path_on_one_line(path);
     elide_middle(&escaped, MAX_HEADER_PATH).into_owned()
 }
 
@@ -376,6 +377,10 @@ pub(crate) fn line_range(start: usize, end: usize) -> String {
 pub(crate) fn plural(count: usize, noun: &str) -> String {
     let ending = if count == 1 { "" } else { "s" };
     format!("{count} {noun}{ending}")
+}
+
+pub(crate) fn path_on_one_line(path: &str) -> String {
+    on_one_line(&named(path))
 }
 
 pub fn on_one_line(text: &str) -> String {

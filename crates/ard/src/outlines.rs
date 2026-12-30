@@ -11,7 +11,7 @@ use crate::files::Filter;
 use crate::model::{Envelope, Error};
 use crate::outline::{Listing, OutlineData, outline_within};
 use crate::overview::{Overview, OverviewData, overview};
-use crate::reader::on_one_line;
+use crate::reader::path_on_one_line;
 use crate::resume::{command_line, json_args, operand, push_limits};
 
 const MAX_NEXT_PATHS: usize = 10;
@@ -137,7 +137,7 @@ impl Outlines {
             let _ = writeln!(out, "next: {command}");
         }
         if let Some(path) = later.first() {
-            let path = on_one_line(&path.to_string_lossy());
+            let path = path_on_one_line(&path.to_string_lossy());
             let _ = writeln!(out, "then: {} more, from {path} on", later.len());
         }
         out

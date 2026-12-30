@@ -13,7 +13,9 @@ use crate::config::{Config, Overrides};
 use crate::encoding;
 use crate::files::{Filter, in_parallel};
 use crate::model::{Envelope, Error, ErrorCode};
-use crate::reader::{cannot_read, header_path, on_one_line, plural, truncation_note};
+use crate::reader::{
+    cannot_read, header_path, on_one_line, path_on_one_line, plural, truncation_note,
+};
 use crate::resume::{command_line, json_args, outline_args, push_limits};
 use crate::syntax;
 
@@ -397,7 +399,7 @@ impl Overview {
                 1 => String::new(),
                 count => format!(" and {} more", count - 1),
             };
-            let _ = writeln!(out, "not read: {}{more}", on_one_line(first));
+            let _ = writeln!(out, "not read: {}{more}", path_on_one_line(first));
         }
         out
     }

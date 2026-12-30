@@ -16,13 +16,14 @@ use ard::elsewhere;
 use ard::feeder::{self, Source};
 use ard::files::Filter;
 use ard::history::{blame, log, version};
-use ard::lookup::{self, Answers, Request, lines};
+use ard::lookup::{self, Answers, Request, lines, of_tests};
 use ard::model::{Envelope, Error, ErrorCode, ExitCode};
 use ard::names::{self, Bound};
 use ard::notes;
 use ard::outlines;
 use ard::places::{self, Place};
 use ard::reader::{self, Selection, Span};
+use ard::resume::command_line;
 use ard::search::{self, Globs, Listing, Query};
 use ard::shim::{self, install};
 use ard::similar;
@@ -301,6 +302,50 @@ enum NoteAction {
     },
 }
 
+fn refuse_several_directories(args: &[OsString], operands: &[OsString]) -> Result<(), Error> {
+    let given = || args.iter().chain(operands);
+    if given().count() < 2 || !given().all(|arg| Path::new(arg).is_dir()) {
+        return Ok(());
+    }
+    let command = |dir: &OsString| {
+        let shown = names::named_arg(dir);
+        let words = match names::alone(&shown) {
+            _ if dir == "." => vec!["ard".into(), "diff".into()],
+            Some(_) => vec!["ard".into(), shown.into_owned(), "diff".into()],
+            None => vec!["ard".into(), "-C".into(), shown.into_owned(), "diff".into()],
+        };
+        command_line(&words).unwrap_or_default()
+    };
+    let commands: Vec<String> = given().map(command).collect();
+    Err(Error::new(
+        ErrorCode::Usage,
+        format!(
+            "'ard diff' takes one directory\nuse: {}",
+            commands.join(" && ")
+        ),
+    ))
+}
+
+impl Cli {
+    fn take_tests_as_symbols(&mut self) -> Result<(), Error> {
+        if !matches!(self.command, Command::Symbol { .. }) {
+            return Ok(());
+        }
+        let config = self.config()?;
+        let Command::Symbol { args, at, .. } = &mut self.command else {
+            return Ok(());
+        };
+        if let Some(names) = of_tests::as_names(args) {
+            *args = names;
+        } else if at.revision.is_none()
+            && let Some(lines) = of_tests::as_lines(args, &config)
+        {
+            *args = lines?;
+        }
+        Ok(())
+    }
+}
+
 impl Command {
     fn expand_names(&mut self) -> Result<(), Error> {
         let paths = |paths: &mut Vec<PathBuf>| {
@@ -339,8 +384,11 @@ impl Command {
                 }
                 paths(&mut args.paths)
             }
-            Self::Diff(DiffArgs { args, operands, .. })
-            | Self::Log(LogArgs { args, operands, .. }) => {
+            Self::Diff(DiffArgs { args, operands, .. }) => {
+                args.iter_mut().chain(&mut *operands).try_for_each(expand)?;
+                refuse_several_directories(args, operands)
+            }
+            Self::Log(LogArgs { args, operands, .. }) => {
                 args.iter_mut().chain(operands).try_for_each(expand)
             }
             Self::Blame(BlameArgs { file, .. }) => {
@@ -607,7 +655,7 @@ struct SearchArgs {
     no_line_numbers: bool,
 
     #[arg(
-        help = "Matching lines to print, over all files [env: ARD_MAX_MATCHES] [default: 20]; with -l and -c, files [default: all]"
+        help = "Matching lines to print, over all files [env: ARD_MAX_MATCHES] [default: all if they fit, else 20]; with -l and -c, files [default: all]"
     )]
     #[arg(short, long = "max-count", value_name = "MAX", value_parser = config::parse_limit)]
     max_matches: Option<NonZeroUsize>,
@@ -936,11 +984,14 @@ fn main() -> std::process::ExitCode {
     let result = match command {
         CommandName::Mistyped(error) => Err(Failure::new(Some("read"), error)),
         CommandName::Known(name) => match Cli::try_parse_from(&args) {
-            Ok(mut cli) => match cli.command.expand_names() {
+            Ok(mut cli) => match cli
+                .take_tests_as_symbols()
+                .and_then(|()| cli.command.expand_names())
+            {
                 Ok(()) => run(&cli, name),
                 Err(error) => Err(Failure::new(name, error)),
             },
-            Err(error) => return report_parse_error(&error, name, json).into(),
+            Err(error) => return report_parse_error(&error, name, &args, json).into(),
         },
     };
     let code = match result {
@@ -1215,7 +1266,7 @@ fn with_choices(cli: &Cli, command: &'static str, not_found: NotFound, name: &st
         if cli.json {
             choices.to_envelope(command, error.clone()).to_json() + "\n"
         } else {
-            format!("error: {error}\n{}", choices.to_text(name))
+            names::in_message(&format!("error: {error}\n{}", choices.to_text(name)))
         }
     });
     Failure {
@@ -1283,6 +1334,9 @@ fn answer_note(cli: &Cli, action: &NoteAction) -> Result<Output, Failure> {
     let failed = |error| Failure::new(Some("note"), error);
     let limits = cli.limits();
     let config = cli.config().map_err(failed)?;
+    if !cli.json {
+        names::use_all();
+    }
     let text = match action {
         NoteAction::Add {
             args,
@@ -1657,7 +1711,36 @@ fn wants_json(args: &[OsString]) -> bool {
         .any(|arg| arg == OsStr::new("--json"))
 }
 
-fn report_parse_error(error: &clap::Error, command: Option<&'static str>, json: bool) -> ExitCode {
+fn with_directory_first(args: &[OsString]) -> Option<String> {
+    let is_number = |arg: &OsString| arg.to_str().is_some_and(|arg| arg.parse::<usize>().is_ok());
+    let end = args.iter().position(|arg| arg == "--");
+    let before = &args[..end.unwrap_or(args.len())];
+    let is_directory = |index: &usize| {
+        let next = || before.get(index + 1).is_some_and(|dir| !is_number(dir));
+        let joined = before[*index]
+            .to_str()
+            .and_then(|arg| arg.strip_prefix("-C"));
+        joined.is_some_and(|dir| match dir.is_empty() {
+            true => next(),
+            false => dir.parse::<usize>().is_err(),
+        })
+    };
+    let at = (1..before.len()).find(is_directory)?;
+    let (dir, count) = match before[at].to_str()?.strip_prefix("-C")? {
+        "" => (before[at + 1].clone(), 2),
+        dir => (dir.into(), 1),
+    };
+    let rest = args[1..at].iter().chain(&args[at + count..]).cloned();
+    let words = [OsString::from("ard"), "-C".into(), dir];
+    command_line(&words.into_iter().chain(rest).collect::<Vec<_>>())
+}
+
+fn report_parse_error(
+    error: &clap::Error,
+    command: Option<&'static str>,
+    args: &[OsString],
+    json: bool,
+) -> ExitCode {
     match error.kind() {
         ErrorKind::DisplayHelp => {
             return emit(io::stdout(), skills::of(command).text, ExitCode::Success);
@@ -1688,9 +1771,8 @@ fn report_parse_error(error: &clap::Error, command: Option<&'static str>, json: 
         }
         _ => option.any(|option| option == "-C"),
     };
-    if is_directory && let Some(command) = command {
-        let hint =
-            format!("\n\n  tip: -C DIR comes before the command, as in 'ard -C DIR {command}'");
+    if is_directory && let Some(command) = with_directory_first(args) {
+        let hint = format!("\n\n  tip: -C DIR comes before the command; use: {command}");
         let end = text.find("\n\n").unwrap_or(text.len());
         text.insert_str(end, &hint);
     }
@@ -1725,7 +1807,7 @@ fn report_failure(failure: Failure, json: bool) -> ExitCode {
         let envelope = || Envelope::failure(failure.command, failure.error).to_json() + "\n";
         emit(io::stdout(), failure.report.unwrap_or_else(envelope), code)
     } else {
-        let message = || format!("error: {}\n", failure.error);
+        let message = || format!("error: {}\n", names::in_message(&failure.error.to_string()));
         emit(io::stderr(), failure.report.unwrap_or_else(message), code)
     }
 }

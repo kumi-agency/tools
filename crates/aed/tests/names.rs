@@ -414,8 +414,9 @@ fn a_name_opens_only_its_directory() {
         error.contains("../lib/deep/b.txt: is outside of"),
         "{error}"
     );
-    let args = command_after(&error, "to allow it: ");
-    session.done(&borrowed(&args), "@@ file *\n@@ append\nnew\n");
+    assert!(error.contains("; write it as @lib/deep/b.txt\n"), "{error}");
+    let args = ["apply", "@lib/a.txt", "@lib/deep/b.txt"];
+    session.done(&args, "@@ file *\n@@ append\nnew\n");
 
     let error = session.refused(&["apply", "@lib/a.txt", "--root", "../api"], ADD);
     assert!(error.contains("@lib/a.txt: is outside of"), "{error}");
@@ -550,4 +551,68 @@ fn a_change_can_be_undone_from_another_directory() {
     let output = session.run_in("api", &borrowed(&undo), "");
     assert_eq!(output.exit, 0, "{}", output.text());
     assert_eq!(session.all.text("lib/a.txt"), "one\ntwo\n");
+}
+
+#[test]
+fn a_directory_in_the_wrong_place_is_put_into_the_paths() {
+    for (given, expected) in [
+        (
+            "-C @lib replace one eins a.txt",
+            "replace one eins @lib/a.txt",
+        ),
+        ("@lib replace one eins a.txt", "replace one eins @lib/a.txt"),
+        (
+            "rename -C ../lib one eins a.txt",
+            "rename --root ../lib one eins ../lib/a.txt",
+        ),
+        (
+            "apply -C../lib deep/b.txt",
+            "apply --root ../lib ../lib/deep/b.txt",
+        ),
+        ("-C ../lib apply a.txt deep/b.txt --json", ""),
+    ] {
+        let session = Session::with_ash(&[("lib", "lib")]);
+        let given: Vec<&str> = given.split(' ').collect();
+        let error = session.run(&given, ADD);
+        assert_eq!(error.exit, 2, "{}", error.text());
+        if expected.is_empty() {
+            let message = error.json()["error"]["message"].to_string();
+            assert!(message.contains("use: aed apply --root "), "{message}");
+            continue;
+        }
+        let command = command_after(&error.error, "use: ");
+        let command = command.iter().map(|word| word.replace('\\', "/"));
+        let command: Vec<String> = command.collect();
+        assert_eq!(command.join(" "), expected, "{given:?}");
+        session.done(&borrowed(&command), ADD);
+        assert_eq!(session.all.text("here/a.txt"), "one\n");
+    }
+    let session = Session::with_ash(&[]);
+    session.done(&["replace", "one", "-C", "a.txt"], "");
+    assert_eq!(session.all.text("here/a.txt"), "-C\n");
+}
+
+#[test]
+fn a_path_outside_is_named_by_the_name_of_its_directory() {
+    let session = Session::with_ash(&[("lib", "lib")]);
+    let whole = session.whole("lib/deep/b.txt");
+    for path in ["../lib/deep/b.txt", &whole] {
+        let error = session.refused(&["apply", path], ADD);
+        assert!(
+            error.contains("where aed may write; write it as @lib/deep/b.txt\n"),
+            "{error}"
+        );
+    }
+    session.done(&["apply", "@lib/deep/b.txt"], ADD);
+    fs::create_dir_all(session.all.path("api/.git")).unwrap();
+    let error = session.refused(&["apply", "../api/a.txt"], ADD);
+    let bind = format!(
+        "ash bind api {}, then write @api/a.txt\n",
+        session.whole("api")
+    );
+    let error = error.replace(['"', '\''], "");
+    assert!(
+        error.contains(&format!("name its repository: {bind}")),
+        "{error}"
+    );
 }

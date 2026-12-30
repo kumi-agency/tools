@@ -94,9 +94,11 @@ linux#12` prints the result as `arc run` would have done. `--detach-after 60s` w
 ## Output
 
 - Up to 2000 characters are shown whole. Of a longer failure, you see the lines that look like errors
-  with what belongs to them, every failed test by its name, and the end. A longer success is shown up
-  to `--max-chars`, or else its last 20 lines.
-- `[arc: lines 22-240 left out]` marks what is missing. `arc log linux#12:22-240` prints it.
+  with what belongs to them, every failed test by its name with its reason, and the end. Of tests that
+  have passed, you see what the tool counts at the end and its warnings. Any other longer success is shown
+  up to `--max-chars`, or else its last 20 lines.
+- `[arc: lines 22-240 left out]` marks what is missing. `arc log linux#12:22-240` prints it. At the end,
+  `Full log:` has lines only if an error is not shown.
 - `--raw` prints everything as it came, except for values of `--env-file`.
 - `exit=N` in the first line becomes `timeout`, `signal=SIGSEGV`, `spawn-error` (not found or not
   executable), `stopped` (by `arc stop`, or when the node was shut down), `output-limit` or `lost` (the

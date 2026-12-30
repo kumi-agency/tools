@@ -58,7 +58,7 @@ fn one_guide_leads_to_all_tools() {
         "{guide}"
     );
     assert!(guide.contains("\n`arc` "), "{guide}");
-    assert!(guide.contains("`TOOL --help`"), "{guide}");
+    assert!(guide.contains("`TOOL COMMAND --help`"), "{guide}");
 }
 
 #[test]
@@ -74,6 +74,8 @@ fn the_skill_of_the_program_leads_to_the_others() {
     for args in [&["-h"][..], &["help"], &["skills"], &["skills", "arc"]] {
         assert_eq!(printed(args), whole, "{args:?}");
     }
+    let others = "\n## With the other tools, if they are installed\n";
+    assert!(printed(&["skills", "rules"]).contains(others));
     let nothing = call(&[]).failed(125);
     assert_eq!((nothing.out, nothing.error), (String::new(), whole));
     call(&["skills", "rnu"])
@@ -148,6 +150,7 @@ fn project() -> Bench {
     bench.put("api/target/release/app", "");
     bench.put("api/reports/a", "");
     bench.put("web/reports/a", "");
+    bench.put("app/report.json", "{}");
     let nodes = bench.near.join(".config/arc/nodes.toml");
     let own = fs::read_to_string(&nodes).unwrap();
     let as_node = |name: &str| own.replace("nodes.box", &format!("nodes.{name}"));
@@ -183,6 +186,9 @@ fn every_example_works() {
     let mut texts = skills();
     let parts = readme.split("\n## ");
     texts.extend(parts.map(|part| ("README.md".to_owned(), part.to_owned())));
+    let guide = include_str!("../../ard/src/guide/arc.md");
+    let guide = guide.replace("NODE", "linux").replace("DIR", "app");
+    texts.push(("guide".to_owned(), guide));
     let mut done = BTreeSet::new();
     let mut failed = Vec::new();
     for (name, text) in texts {

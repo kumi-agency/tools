@@ -1,18 +1,22 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
 use ard::digest::recognise::{actions_time, is_next_test, is_record};
 use regex::Regex;
 
+use crate::causes::{self, Cause, Grouped};
 use crate::condense::{Item, condense};
 use crate::failures::{self, Failed, Finder, Runner};
 use crate::fold::{self, Body, Chosen, MARK, MAX_LINE_CHARS, SUCCESS_LINES, plural};
-use crate::passing::Tally;
+use crate::passing::{Tally, is_head_of_warning, is_noise};
 use crate::results::{Shown as Reasons, Text as Reason};
 use crate::summary;
 use crate::voice::name;
 
 const LAST_LINES: usize = 10;
+const LINES_BEFORE: usize = 5;
+const LINES_AFTER: usize = 40;
+const MANY: usize = 4;
 const AFTER: usize = 12;
 const AFTER_IN_RECORDS: usize = 2;
 const AFTER_AT_SAME_LEVEL: usize = 5;
@@ -23,6 +27,9 @@ pub struct Whole {
     pub first: usize,
     pub lines: Vec<String>,
     pub errors: Vec<bool>,
+    pub told: Vec<bool>,
+    pub unsaid: Vec<bool>,
+    pub titles: HashMap<usize, String>,
 }
 
 const DETAILS: usize = 40;
@@ -66,7 +73,7 @@ impl Whole {
         self.errors.iter().filter(|is_error| **is_error).count()
     }
 
-    pub fn of_success(&self, max: usize) -> Body {
+    pub fn of_success(mut self, max: usize) -> Body {
         let mut items = condense(&self.lines);
         let all = |items: &[Item], tally: Option<&str>| {
             let body = self.lay_out(items, &self.rows(items, max), &Reasons::default(), tally);
@@ -74,12 +81,65 @@ impl Whole {
         };
         let whole = all(&items, None);
         let tally = Tally::take(&self.lines, &mut items);
+        if let Some(tally) = tally.as_ref().filter(|tally| tally.is_counted) {
+            let text = tally.text(self.first);
+            if let Some(body) = self.of_tests(&items, max, &text) {
+                return body;
+            }
+        }
         let tally = tally.map(|tally| tally.text(self.first));
+        let all = |items: &[Item], tally: Option<&str>| {
+            let body = self.lay_out(items, &self.rows(items, max), &Reasons::default(), tally);
+            (length(&body.text) <= max).then_some(body)
+        };
         let body = match &tally {
             Some(_) => whole.and_then(|_| all(&items, tally.as_deref())),
             None => whole,
         };
         body.unwrap_or_else(|| self.lay_out_ends(&items, max, 0, SUCCESS_LINES, tally.as_deref()))
+    }
+
+    fn of_tests(&mut self, items: &[Item], max: usize, tally: &str) -> Option<Body> {
+        let room = max.checked_sub(length(tally) + 2 * MARK)?;
+        let rows = self.rows(items, MAX_LINE_CHARS.min(room));
+        let (warnings, others): (Vec<Row>, Vec<Row>) =
+            rows.into_iter().partition(|row| items[row.item].is_warning);
+        let cost = |row: &Row| {
+            let alike = items[row.item].alike.as_ref();
+            length(&row.text) + alike.map_or(0, |alike| length(&alike.mark) + 1)
+        };
+        let is_short = warnings.iter().map(cost).sum::<usize>() <= fold::SHORT.min(room / 2);
+        let mut left = room;
+        let mut missing = 0;
+        let mut chosen: Vec<Row> = Vec::new();
+        for row in warnings {
+            let is_head = is_head_of_warning(&self.lines[row.first]);
+            if (is_short || is_head) && cost(&row) <= left * 3 / 4 {
+                left -= cost(&row);
+                chosen.push(row);
+            } else {
+                missing += usize::from(is_head);
+                self.told[row.first..=row.last].fill(true);
+            }
+        }
+        for row in others.into_iter().rev().take(SUCCESS_LINES) {
+            if cost(&row) > left {
+                break;
+            }
+            left -= cost(&row);
+            chosen.push(row);
+        }
+        chosen.sort_by_key(|row| row.first);
+        let more = match missing {
+            0 => String::new(),
+            _ => format!(
+                "[{}: {} about warnings]\n",
+                name(),
+                plural(missing, "more line")
+            ),
+        };
+        let body = self.lay_out(items, &chosen, &Reasons::default(), Some(&(more + tally)));
+        (length(&body.text) <= max).then_some(body)
     }
 
     fn lay_out_ends(
@@ -105,31 +165,170 @@ impl Whole {
         body
     }
 
-    pub fn of_failure(&self, max: usize, reasons: &Reasons) -> Body {
+    pub fn of_failure(mut self, max: usize, reasons: &Reasons) -> Body {
         let items = condense(&self.lines);
         let mut finder = Finder::default();
         for (index, line) in self.lines.iter().enumerate() {
             finder.take(self.number(index), line);
         }
-        let failed = finder.finish();
+        let (failed, named) = finder.finish_with_lines();
+        let causes = self.name_once(&failed, &named);
         let is_clear = self.says_why(&items) || !failed.is_empty();
         if self.total_errors() == 0 && !is_clear {
             let head = max.saturating_sub(MARK) / 5;
             return self.lay_out_ends(&items, max, head, usize::MAX, None);
         }
+        let (usual, said) = self.usual(&items, &failed, &causes, is_clear, max, reasons);
+        if failed.is_empty() || reasons.count() > 0 {
+            return usual;
+        }
+        let Some(grouped) = causes::grouped(&self, &failed, &causes, max) else {
+            return usual;
+        };
+        let most = grouped.said;
+        let is_known = |test: &Failed| matches!(test.runner, Runner::Pytest | Runner::Cargo);
+        let is_usual = failed.len() < MANY || !failed.iter().all(is_known);
+        if most < said || most == said && is_usual {
+            return usual;
+        }
+        match self.with_causes(&items, grouped, failed.len(), max) {
+            Some(body) if most > said || length(&body.text) < length(&usual.text) => body,
+            _ => usual,
+        }
+    }
 
-        let text: String = items.iter().fold(String::new(), |mut text, item| {
+    fn name_once(&mut self, failed: &[Failed], named: &HashMap<usize, usize>) -> Vec<Cause> {
+        let mut names: Vec<Vec<usize>> = vec![Vec::new(); failed.len()];
+        for (line, test) in named {
+            names[*test].push(line - self.first);
+        }
+        names.iter_mut().for_each(|lines| lines.sort_unstable());
+        let starts: HashSet<usize> = failed.iter().map(|test| test.line - self.first).collect();
+        let mut causes = Vec::new();
+        for (test, names) in failed.iter().zip(&names) {
+            let details = self.details(test, &starts);
+            let cause = Cause::of(self, test, names, &details, &starts);
+            if test.runner == Runner::Pytest && !cause.lines.is_empty() && test.has_details {
+                for line in cause.source(&self.lines) {
+                    self.errors[line] = false;
+                }
+                if test.name.contains(".py") {
+                    let title = format!("____ {} ____", test.name);
+                    self.titles.insert(test.line - self.first, title);
+                }
+            }
+            causes.push(cause);
+        }
+        for line in names.into_iter().flatten() {
+            self.told[line] = !starts.contains(&line);
+        }
+        for (test, cause) in failed.iter().zip(&causes) {
+            if !test.has_details {
+                cause.lines.iter().for_each(|line| self.told[*line] = false);
+            }
+        }
+        let mut is_before_told = false;
+        for (index, line) in self.lines.iter().enumerate().rev() {
+            if self.told[index] {
+                is_before_told = true;
+            } else if !line.trim().is_empty() {
+                self.told[index] = is_before_told && causes::is_heading(line);
+                is_before_told = false;
+            }
+        }
+        causes
+    }
+
+    fn with_causes(
+        &mut self,
+        items: &[Item],
+        grouped: Grouped,
+        failed: usize,
+        max: usize,
+    ) -> Option<Body> {
+        let left = max.checked_sub(length(&grouped.text))?;
+        (self.told, self.unsaid) = (grouped.covered, grouped.unsaid);
+        for item in items {
+            let line = &self.lines[item.first];
+            if item.is_about_passed
+                || !self.errors[item.first] && is_noise(line)
+                || causes::is_heading(line)
+            {
+                self.told[item.first..=item.last].fill(true);
+            }
+        }
+        for backwards in [false, true] {
+            let mut is_beside = true;
+            let mut tell = |line: usize| match self.lines[line].trim().is_empty() {
+                true => self.told[line] |= is_beside,
+                false => is_beside = self.told[line],
+            };
+            match backwards {
+                false => (0..self.lines.len()).for_each(&mut tell),
+                true => (0..self.lines.len()).rev().for_each(&mut tell),
+            }
+        }
+        let text = self.text_of(items);
+        let has_errors = (0..self.lines.len()).any(|line| self.errors[line] && !self.told[line]);
+        let end = self.lines.len().saturating_sub(3 * LAST_LINES);
+        let mut room = left;
+        for _ in 0..TRIES {
+            let rows = match has_errors {
+                true => self.relevant(self.candidate(items, &text, room)?, &[], end),
+                false => {
+                    let ends = self.ends(items, room, 0, LAST_LINES).into_iter();
+                    ends.filter(|row| row.last >= end).collect()
+                }
+            };
+            let mut body = self.lay_out(items, &rows, &Reasons::default(), None);
+            let chars = length(&body.text);
+            if chars <= left {
+                body.text = grouped.text + &body.text;
+                body.failed_tests = failed;
+                return Some(body);
+            }
+            room = (room * left / chars).min(room * 9 / 10);
+        }
+        None
+    }
+
+    fn text_of(&self, items: &[Item]) -> String {
+        items.iter().fold(String::new(), |mut text, item| {
             if self.is_only_known_here(item) {
                 text += ERROR;
             }
-            text += match item.is_about_passed {
+            text += match self.is_out(item) {
                 false => &self.lines[item.first],
                 true => "",
             };
             text.push('\n');
             text
-        });
-        let names = list(&failed, &HashSet::new(), &Reasons::default(), usize::MAX);
+        })
+    }
+
+    fn is_out(&self, item: &Item) -> bool {
+        item.is_about_passed || self.told[item.first]
+    }
+
+    fn usual(
+        &self,
+        items: &[Item],
+        failed: &[Failed],
+        causes: &[Cause],
+        is_clear: bool,
+        max: usize,
+        reasons: &Reasons,
+    ) -> (Body, usize) {
+        let text = self.text_of(items);
+        let said = |rows: &[Row]| {
+            let shown = rows.iter().flat_map(|row| row.first..=row.last);
+            let shown: HashSet<usize> = shown.collect();
+            let is_said = |cause: &&Cause| {
+                !cause.lines.is_empty() && cause.lines.iter().all(|line| shown.contains(line))
+            };
+            causes.iter().filter(is_said).count()
+        };
+        let names = list(failed, &HashSet::new(), &Reasons::default(), usize::MAX);
         let all_names = length(&names.text);
         let for_names = match all_names <= max {
             true => max,
@@ -143,16 +342,16 @@ impl Whole {
             false => max,
         };
         for _ in 0..TRIES {
-            let Some(candidate) = self.candidate(&items, &text, room) else {
+            let Some(candidate) = self.candidate(items, &text, room) else {
                 break;
             };
             let taken: usize = candidate.rows.iter().map(|row| length(&row.text)).sum();
-            let rows = match is_clear {
-                true => self.relevant(candidate, &failed),
+            let mut rows = match is_clear {
+                true => self.relevant(candidate, failed, 0),
                 false => candidate.rows,
             };
             let build = |rows: &[Row]| {
-                let body = self.lay_out(&items, rows, reasons, None);
+                let body = self.lay_out(items, rows, reasons, None);
                 let shown = rows.iter().flat_map(|row| row.first..=row.last);
                 let shown: HashSet<usize> = shown.map(|index| self.number(index)).collect();
                 let is_missing = |failed: &&Failed| {
@@ -168,23 +367,23 @@ impl Whole {
             let chars = built.2;
             if chars <= max {
                 if text.len() < LONG {
-                    built = self.fill(&items, rows, &failed, built, max, build);
+                    built = self.fill(items, &mut rows, failed, built, max, build);
                 }
                 let (mut body, names, _) = built;
                 names.add_to(&mut body);
                 body.failed_tests = failed.len();
-                return body;
+                return (body, said(&rows));
             }
             let used = room.min(taken);
             let less = (used * max / chars).min(used.saturating_sub(chars - max));
             room = less.min(used * 19 / 20);
         }
-        let names = list(&failed, &HashSet::new(), reasons, max);
+        let names = list(failed, &HashSet::new(), reasons, max);
         let left = max - length(&names.text);
-        let mut body = self.lay_out_ends(&items, left, 0, LAST_LINES, None);
+        let mut body = self.lay_out_ends(items, left, 0, LAST_LINES, None);
         names.add_to(&mut body);
         body.failed_tests = failed.len();
-        body
+        (body, 0)
     }
 
     fn is_only_known_here(&self, item: &Item) -> bool {
@@ -206,7 +405,7 @@ impl Whole {
     fn fill(
         &self,
         items: &[Item],
-        rows: Vec<Row>,
+        rows: &mut Vec<Row>,
         failed: &[Failed],
         built: (Body, Names, usize),
         max: usize,
@@ -222,7 +421,7 @@ impl Whole {
             let more = lines.into_iter().filter(|line| taken.insert(*line));
             let more = more.filter_map(|line| {
                 let item = items.binary_search_by_key(&line, |item| item.first).ok()?;
-                (!items[item].is_about_passed).then(|| self.row(item, &items[item], MAX_LINE_CHARS))
+                (!self.is_out(&items[item])).then(|| self.row(item, &items[item], MAX_LINE_CHARS))
             });
             let more: Vec<Row> = more.collect();
             if !more.is_empty() {
@@ -254,6 +453,7 @@ impl Whole {
                 && !CODE.is_match(&self.lines[row.first])
         };
         if !chosen.iter().any(is_cut) {
+            *rows = chosen;
             return best;
         }
         for width in WIDTHS {
@@ -270,6 +470,7 @@ impl Whole {
         }
         let cut = chosen.iter().find(|row| is_cut(row));
         best.0.cut_error = cut.map(|row| self.number(row.first));
+        *rows = chosen;
         best
     }
 
@@ -338,12 +539,13 @@ impl Whole {
 
     fn rows(&self, items: &[Item], width: usize) -> Vec<Row> {
         let lines = items.iter().enumerate();
-        let lines = lines.filter(|(_, item)| !item.is_about_passed);
+        let lines = lines.filter(|(_, item)| !self.is_out(item));
         lines.map(|(item, of)| self.row(item, of, width)).collect()
     }
 
     fn row(&self, item: usize, of: &Item, width: usize) -> Row {
-        let text = &self.lines[of.first];
+        let title = self.titles.get(&of.first).filter(|_| of.first == of.last);
+        let text = title.unwrap_or(&self.lines[of.first]);
         let shown = fold::cut(text, width);
         Row {
             first: of.first,
@@ -363,7 +565,7 @@ impl Whole {
             length(&row.text) + alike.map_or(0, |alike| length(&alike.mark) + 1)
         };
         let lines = items.iter().enumerate();
-        let mut lines = lines.filter(|(_, item)| !item.is_about_passed);
+        let mut lines = lines.filter(|(_, item)| !self.is_out(item));
         let (mut start, mut end, mut used) = (Vec::new(), Vec::new(), 0);
         let mut next = lines.next().map(|(item, of)| self.row(item, of, width));
         while let Some(row) = next.take_if(|row| used + cost(row) <= head) {
@@ -393,12 +595,16 @@ impl Whole {
             let (first, last) = (line.n - 1, line.n + line.count - 2);
             let is_together = items[last].last - items[first].first == last - first;
             let mut add = |first: usize, last: usize, text: String| {
-                if items[first].is_about_passed {
+                if self.is_out(&items[first]) {
                     return;
                 }
                 let is_error = self.errors[items[first].first];
                 let (text, is_cut) = match self.is_only_known_here(&items[first]) {
                     true if first == last => {
+                        let row = self.row(first, &items[first], MAX_LINE_CHARS);
+                        (row.text, row.is_cut)
+                    }
+                    false if first == last && self.titles.contains_key(&items[first].first) => {
                         let row = self.row(first, &items[first], MAX_LINE_CHARS);
                         (row.text, row.is_cut)
                     }
@@ -431,7 +637,12 @@ impl Whole {
         Some(candidate)
     }
 
-    fn relevant(&self, Candidate { rows, matters }: Candidate, failed: &[Failed]) -> Vec<Row> {
+    fn relevant(
+        &self,
+        Candidate { rows, matters }: Candidate,
+        failed: &[Failed],
+        from: usize,
+    ) -> Vec<Row> {
         let mut keep = vec![false; rows.len()];
         let details = failed.iter().filter(|failed| failed.has_details);
         let details: HashSet<usize> = details.map(|failed| failed.line).collect();
@@ -479,7 +690,9 @@ impl Whole {
             keep[index] = true;
         }
         let end = rows.len().saturating_sub(LAST_LINES);
-        keep[end..].fill(true);
+        for (keep, row) in keep.iter_mut().zip(&rows).skip(end) {
+            *keep |= row.last >= from;
+        }
         let mut index = 0;
         while index < rows.len() {
             let line = |row: &Row| &self.lines[row.first];
@@ -602,7 +815,7 @@ impl Whole {
             ..Body::default()
         };
         let mut shown = vec![false; self.lines.len()];
-        let mut named = vec![false; self.lines.len()];
+        let mut named = self.told.clone();
         for row in rows {
             shown[row.first..=row.last].fill(true);
             for line in items[row.item].alike.iter().flat_map(|alike| &alike.lines) {
@@ -664,11 +877,18 @@ impl Whole {
             }
         }
         body.text += tally.unwrap_or_default();
-        let lines = shown.iter().zip(&named).zip(&self.errors);
-        let is_shown = |((shown, named), is_error): &((&bool, &bool), &bool)| {
-            **is_error && (**shown || **named)
-        };
-        body.error_lines_shown = lines.filter(is_shown).count();
+        let is_shown = |line: &usize| (shown[*line] || named[*line]) && !self.unsaid[*line];
+        let errors = (0..shown.len()).filter(|line| self.errors[*line]);
+        let (seen, unseen): (Vec<usize>, Vec<usize>) = errors.partition(is_shown);
+        body.error_lines_shown = seen.len();
+        body.unshown = unseen.first().map(|line| {
+            let hidden = |line: &usize| !shown[*line];
+            let before = (0..*line).rev().take(LINES_BEFORE);
+            let start = before.take_while(hidden).last().unwrap_or(*line);
+            let after = (*line..shown.len()).take(LINES_AFTER);
+            let end = after.take_while(hidden).last().unwrap_or(*line);
+            (self.number(start), self.number(end))
+        });
         let mut hidden = (0..shown.len()).filter(|line| !shown[*line]).peekable();
         while let Some(start) = hidden.next() {
             let mut end = start;

@@ -45,7 +45,7 @@ fn one_guide_leads_to_all_tools() {
         "{guide}"
     );
     assert!(guide.contains("\n`aed` "), "{guide}");
-    assert!(guide.contains("`TOOL --help`"), "{guide}");
+    assert!(guide.contains("`TOOL COMMAND --help`"), "{guide}");
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn the_skill_of_the_program_is_short_and_leads_to_the_others() {
     let rules = printed(&["skills", "rules"]);
     for part in [
         "Exit codes: 0",
-        "\n## With the other two, if they are installed\n",
+        "\n## With the other tools, if they are installed\n",
         " @lib/src/a.rs ",
         "`--max-chars N`",
     ] {

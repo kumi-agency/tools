@@ -812,7 +812,62 @@ fn check_paths(request: &Request) -> Result<Vec<Target>, Vec<Problem>> {
     }
 }
 
+fn name_hint(request: &Request, guard: &Guard) -> Option<String> {
+    if request.root.is_some() {
+        return None;
+    }
+    let is_outside = |path: &PathBuf| {
+        let checked = match path.is_dir() {
+            true => guard.check_directory(path).map(drop),
+            false => guard.check(path).map(drop),
+        };
+        checked.is_err_and(|problem| problem.code == Code::OutsideRoot)
+    };
+    let mut files = request.files.clone();
+    let mut unnamed = Vec::new();
+    let mut named = Vec::new();
+    for path in files.iter_mut().filter(|path| is_outside(path)) {
+        let real = guard::real(path)?;
+        match names::shorter(&real) {
+            Some(shorter) => {
+                named.push(shorter.display().to_string());
+                *path = shorter;
+            }
+            None => unnamed.push(real),
+        }
+    }
+    let Some(first) = unnamed.first() else {
+        let Some(id) = &request.id else {
+            return Some(format!("; write it as {}", named.join(" ")));
+        };
+        let args = arguments(request, request.command.name(), id, files);
+        let command = ard::resume::command_line(&args)?;
+        return Some(match request.command {
+            Command::Retry => format!("; to allow it: {command} <<'AED'"),
+            _ => format!("; to allow it: {command}"),
+        });
+    };
+    let is_top = |dir: &&Path| [".git", ".jj"].iter().any(|name| dir.join(name).exists());
+    let top = first.ancestors().find(is_top)?;
+    if request.id.is_some() || !unnamed.iter().all(|path| path.starts_with(top)) {
+        return None;
+    }
+    let (program, name) = names::to_bind(top)?;
+    let dir = plain(top);
+    let words = [program.into(), "bind".into(), (&name).into(), dir.into()];
+    let bind = ard::resume::command_line(&words)?;
+    let rest = first.strip_prefix(top).ok()?;
+    let path = names::slashed(&Path::new(&format!("@{name}")).join(rest));
+    let path = path.display();
+    Some(format!(
+        "; to allow it, name its repository: {bind}, then write {path}"
+    ))
+}
+
 fn root_hint(request: &Request, guard: &Guard) -> String {
+    if let Some(hint) = name_hint(request, guard) {
+        return hint;
+    }
     let mut common = guard.root().to_owned();
     for path in &request.files {
         let named = names::find(path).ok().flatten();

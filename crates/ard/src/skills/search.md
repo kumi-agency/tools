@@ -42,8 +42,9 @@ The first line gives the total, as in `matches 1-20 of 137 in 5 of 23 files`. Th
 lines follow the path of their file, each with its number, a `:` if it matches, and a tab.
 `-o` shows no context and no empty matches. Of a long line, the part around the match is shown.
 
-- Results are in the order of the given paths, then in path order. Output that does not fit
-  ends with `next:`, the command that continues it. Run it as it stands.
+- Results are in the order of the given paths, then in path order. All are printed at once if they fit
+  the character budget, and else 20 lines, or as many as `-m` says. Then the output ends with
+  `next:`, the command that continues it. Run it as it stands.
 - Left out are files that `.gitignore` or `.ignore` exclude, also outside of git, hidden and
   binary files (PDF, too) and symbolic links. A file given as PATH is always searched; a binary
   one is an error. Notebooks are searched as JSON.

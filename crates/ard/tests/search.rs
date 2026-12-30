@@ -1225,3 +1225,21 @@ fn a_search_without_a_match_says_whether_globs_are_the_reason() {
     );
     assert!(message.ends_with(&command), "{message}");
 }
+
+#[test]
+fn all_matches_are_listed_if_there_is_room() {
+    let dir = directory("search_all_matches");
+    let lines = |count: usize| -> String { (0..count).map(|n| format!("hit {n}\n")).collect() };
+    fs::write(dir.join("a.txt"), lines(36)).unwrap();
+    let out = stdout(&dir, &["hit"]);
+    assert!(out.starts_with("36 matches in 1 file\n"), "{out}");
+    assert!(out.ends_with("36:\thit 35\n"), "{out}");
+    for args in [&["hit", "-m", "20"][..], &["hit", "--max-chars", "300"]] {
+        let out = stdout(&dir, args);
+        assert!(out.contains("\nnext: ard search hit "), "{out}");
+    }
+    fs::write(dir.join("a.txt"), lines(5000)).unwrap();
+    let out = stdout(&dir, &["hit"]);
+    assert!(out.starts_with("matches 1-20 of 5000 in 1 file"), "{out}");
+    assert!(out.contains("\nnext: ard search hit "), "{out}");
+}

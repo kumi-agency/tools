@@ -41,7 +41,7 @@ fn a_long_noisy_output_is_cut_and_its_log_is_whole() {
         assert!(!output.out.contains("10%") && output.out.contains("\n100%\n"));
         assert!(output.out.contains("[ash] No error line") == (code == "1"));
         assert!(
-            output.out.contains(&format!("Full log: ash log {run}:")),
+            output.out.ends_with(&format!("Full log: ash log {run}\n")),
             "{}",
             output.out
         );
@@ -104,7 +104,7 @@ fn the_only_error_is_found_in_the_middle() {
     assert!(
         output
             .out
-            .contains("[ash] 1 error line recognised, all shown. Full log: ash log 1:")
+            .contains("[ash] 1 error line recognised, all shown. Full log: ash log 1\n")
     );
 }
 
@@ -390,20 +390,15 @@ fn tests_that_have_passed_are_counted() {
     let file = workspace.put("log", log);
     let output = workspace.aid(&["print", &file, "1"]);
     assert!(!output.out.contains(" ... ok"), "{}", output.out);
-    assert!(
-        output
-            .out
-            .contains("57 passed tests in lines 6-80 left out]"),
-        "{}",
-        output.out
-    );
+    let end = " right: 0\ntest result: FAILED. 20 passed; 20 failed; 0 ignored\n[ash] ";
+    assert!(output.out.contains(end), "{}", output.out);
     let passed: String = (0..200)
         .map(|n| format!("test case_{n} ... ok\n"))
         .collect();
     let file = workspace.put("log", passed + "\ntest result: ok. 200 passed\n");
     let output = workspace.aid(&["print", &file, "0"]);
     let expected = "\ntest result: ok. 200 passed\n[ash: 200 tests passed; their output in lines \
-                    1-201 is left out]\n[ash] Full log: ash log 2:1-201\n";
+                    1-201 is left out]\n[ash] Full log: ash log 2\n";
     assert!(output.out.ends_with(expected), "{}", output.out);
 }
 
@@ -435,16 +430,13 @@ fn one_line_stands_for_all_tests_if_they_have_passed() {
     };
     let log = format!("{WARNING}{}Uploaded the report\n", cargo_passes(12));
     assert!(length(&log) > 8000);
-    let ignored: String = (0..12)
-        .map(|n| format!("test slow_{n} ... ignored, takes long\n"))
-        .collect();
     let shown = below(&log, "0");
     let warning = WARNING.trim_end();
     let expected = format!(
-        "{warning}\n{ignored}Uploaded the report\n[ash: 240 tests passed in 12 test programs, 12 \
-         ignored, 24 filtered out; their output in lines 6-330 is left out]\n[ash] Full log: "
+        "{warning}\nUploaded the report\n[ash: 240 tests passed in 12 test programs, 12 ignored, 24 \
+         filtered out]\n[ash] Full log: ash log 1\n"
     );
-    assert!(shown.starts_with(&expected), "{shown}");
+    assert_eq!(shown, expected);
 
     let steps: String = (0..900).map(|n| format!("step {n} is done\n")).collect();
     let shown = below(&(steps + &log), "0");
@@ -453,7 +445,7 @@ fn one_line_stands_for_all_tests_if_they_have_passed() {
         shown.contains("240 tests passed in 12 test programs"),
         "{shown}"
     );
-    assert!(shown.contains(&ignored) && length(&shown) < 1500, "{shown}");
+    assert!(shown.contains(warning) && length(&shown) < 1500, "{shown}");
 
     for (more, code) in [
         ("", "1"),
@@ -466,7 +458,150 @@ fn one_line_stands_for_all_tests_if_they_have_passed() {
 
     let log = cargo_passes(2);
     assert!(length(&log) < 2000);
-    assert_eq!(below(&log, "0"), log);
+    let expected = "[ash: 40 tests passed in 2 test programs, 2 ignored, 4 filtered out]\n";
+    assert!(below(&log, "0").starts_with(expected));
+}
+
+const OPTIONS: &str = "tests/test_options.py";
+
+fn pytest_failures(noise: usize) -> (String, Vec<String>) {
+    let of = |n: usize| match n {
+        0 => "test_flag[ bar - bar ]".to_owned(),
+        n => format!("test_flag[{n}-None]"),
+    };
+    let names: Vec<String> = (0..33).map(of).collect();
+    let mut log: String = (0..noise)
+        .map(|n| format!("[{n}/{noise}] make part_{n}.bin\n"))
+        .collect();
+    log += "============================= test session starts ==============================\n";
+    for (n, name) in names.iter().enumerate() {
+        log += &format!("{OPTIONS}::test_fine[{n}] PASSED                 [ 10%]\n");
+        log += &format!("{OPTIONS}::{name} FAILED                 [ 20%]\n");
+    }
+    log += "\n=================================== FAILURES ===================================\n";
+    for (n, name) in names.iter().enumerate() {
+        let got = if n % 5 == 0 { "'bar'" } else { "'False'" };
+        log += &format!("___________________________ {name} ___________________________\n\n");
+        log += &"            (\"None\", \"fails with an error\", None),\n".repeat(60);
+        log += &format!(
+            "    def test_flag(value):\n>       assert result.output == repr(expected)\nE       assert \
+             \"{got}\" == 'None'\nE         \nE         - None\nE         + {got}\n\n\
+             {OPTIONS}:1649: AssertionError\n"
+        );
+    }
+    log += "=========================== short test summary info ============================\n";
+    for name in &names {
+        log += &format!("FAILED {OPTIONS}::{name} - asse...\n");
+    }
+    log += "======================== 33 failed, 33 passed in 3.86s =========================\n";
+    (log, names)
+}
+
+#[test]
+fn a_reason_stands_once_below_the_tests_that_have_it() {
+    let workspace = Workspace::new();
+    let (log, names) = pytest_failures(1500);
+    let file = workspace.put("log", &log);
+    let out = workspace.aid(&["print", &file, "1"]).out;
+    for name in &names {
+        assert_eq!(out.matches(&**name).count(), 1, "{name}: {out}");
+        assert!(out.contains(&format!(": {OPTIONS}::{name}\n")), "{out}");
+    }
+    let reason = format!(
+        ">       assert result.output == repr(expected)\nE       assert \"'False'\" == 'None'\nE         - \
+         None\nE         + 'False'\n{OPTIONS}:1649: AssertionError\n"
+    );
+    assert_eq!(out.matches(&reason).count(), 1, "{out}");
+    assert_eq!(out.matches("+ 'bar'").count(), 1, "{out}");
+    assert!(!out.contains("part_1499") && length(&out) < 3500, "{out}");
+    assert!(out.contains("all shown. Full log: ash log 1\n"), "{out}");
+}
+
+#[test]
+fn the_last_line_leads_to_an_error_that_is_not_shown() {
+    let workspace = Workspace::new();
+    let (log, _) = pytest_failures(0);
+    let log = log.replace("- None\n", &format!("- {}\n", "None ".repeat(70)));
+    let lines: Vec<&str> = log.lines().collect();
+    let file = workspace.put("log", &log);
+    for max in ["2600", "4000"] {
+        let args = ["run", "--full", "--max-chars", max, "--", "aid", "print"];
+        let out = workspace.run(&[&args[..], &[&file, "1"]].concat()).out;
+        let (_, last) = out.rsplit_once("Full log: ash log ").unwrap();
+        let Some((_, range)) = last.trim().split_once(':') else {
+            continue;
+        };
+        let (start, end) = range.split_once('-').unwrap();
+        let (start, end): (usize, usize) = (start.parse().unwrap(), end.parse().unwrap());
+        assert!(end - start < 50, "{range}");
+        let is_error = |line: &&str| line.starts_with("E  ");
+        assert!(lines[start - 1..end].iter().any(is_error), "{range}: {out}");
+    }
+}
+
+#[test]
+fn a_success_of_tests_is_its_count_and_its_warnings() {
+    let workspace = Workspace::new();
+    let shown = |log: &str| {
+        let file = workspace.put("log", log);
+        let output = workspace.run(&["run", "--full", "--", "aid", "print", &file, "0"]);
+        assert_eq!(output.exit, 0);
+        assert!(
+            output.out.ends_with("[ash] Full log: ash log ") || output.out.contains(" exit=0 ")
+        );
+        output.out.split_once('\n').unwrap().1.to_owned()
+    };
+    let head = "============================= test session starts ==============================\n\
+                platform linux -- Python 3.13.18, pytest-9.0.3, pluggy-1.7.0 -- /usr/bin/python3\n\
+                rootdir: /w\nconfigfile: pyproject.toml\ncollecting ... collected 1336 items\n\n";
+    let tests: String = (0..400)
+        .map(|n| match n % 20 {
+            0 => format!("tests/test_a.py::test_x[{n}] SKIPPED (no wi...)     [ 10%]\n"),
+            _ => format!("tests/test_a.py::test_x[{n}] PASSED                 [ 10%]\n"),
+        })
+        .collect();
+    let end = "================= 1314 passed, 21 skipped, 1 xfailed in 1.55s ==================\n";
+    let dots = format!("{} [ 50%]\n", "...s....x.".repeat(7)).repeat(15);
+    for log in [format!("{head}{tests}\n{end}"), format!("{dots}{end}")] {
+        let shown = shown(&log);
+        assert!(
+            shown.starts_with(&format!("{end}[ash] Full log: ash log ")),
+            "{shown}"
+        );
+    }
+    let warnings = "=============================== warnings summary ===============================\n\
+                    tests/test_a.py::test_x\n  /w/src/a.py:12: DeprecationWarning: use to_bytes\n    \
+                    return want_bytes(x)\n";
+    let docs = "\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n";
+    let with = shown(&format!("{head}{tests}\n{warnings}{docs}{end}"));
+    assert!(
+        with.starts_with(&format!("{warnings}{end}[ash] ")),
+        "{with}"
+    );
+    let many: String = (0..90)
+        .map(|n| {
+            format!(
+                "  /w/src/a{n}.py:12: Kind{n}Warning: number {n}\n    {}\n",
+                "x".repeat(80)
+            )
+        })
+        .collect();
+    let section = warnings.split_once('\n').unwrap().0;
+    let with = shown(&format!("{head}{tests}\n{section}\n{many}{docs}{end}"));
+    for n in 0..90 {
+        assert!(
+            with.contains(&format!("Kind{n}Warning: number {n}\n")),
+            "{with}"
+        );
+    }
+    let printed = "value is 12\n";
+    let with = shown(&format!("{head}{tests}{printed}\n{end}done\n"));
+    assert!(
+        with.starts_with(&format!("{printed}\n{end}done\n")),
+        "{with}"
+    );
+    let build = "   Compiling a v0.1.0\n    Finished in 1s\n".repeat(60);
+    assert!(shown(&build).contains("Finished in 1s\n   Compiling"));
 }
 
 #[test]
@@ -503,7 +638,8 @@ fn a_failure_without_errors_does_not_look_like_a_success() {
     let text: String = (0..3000).map(|n| format!("step {n} is done\n")).collect();
     let file = workspace.put("log", text);
     let output = workspace.aid(&["print", &file, "1"]);
-    let hint = "[ash] No error line recognised, which does not prove success. Full log: ash log 1:";
+    let hint =
+        "[ash] No error line recognised, which does not prove success. Full log: ash log 1\n";
     assert!(output.out.contains(hint), "{}", output.out);
     assert!(
         (7500..=8000).contains(&length(&output.out)),
@@ -518,7 +654,8 @@ fn a_success_shows_its_end_and_counts_errors() {
     let file = workspace.put("log", with_error_in_the_middle());
     let output = workspace.aid(&["print", &file, "0"]);
     assert_eq!(output.out.lines().count(), 23, "{}", output.out);
-    let hint = "[ash] 1 error line recognised although it has succeeded, 0 shown. Full log: ash log 1:1-2986\n";
+    let hint =
+        "[ash] 1 error line recognised although it has succeeded, 0 shown. Full log: ash log 1\n";
     assert!(output.out.ends_with(hint), "{}", output.out);
     let output = workspace.run(&["run", "--raw", "--", "aid", "print", &file]);
     assert_eq!(output.out, with_error_in_the_middle());

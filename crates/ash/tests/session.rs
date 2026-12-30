@@ -261,6 +261,47 @@ fn names_stand_for_directories_with_variables() {
 }
 
 #[test]
+fn a_directory_in_the_wrong_place_is_put_right() {
+    let workspace = Workspace::new();
+    workspace.run(&["bind", "api", "a"]);
+    workspace.run(&["@api", "--", "aid", "out", "x"]);
+    for (given, expected) in [
+        ("-C a aid pwd", "ash run -C a aid pwd"),
+        ("-Ca run -- aid pwd", "ash run -C a -- aid pwd"),
+        ("-C @api log", "ash log"),
+        ("log -C a", "ash log"),
+        ("log 1 -C a --tail 3", "ash log 1 --tail 3"),
+        ("use -C a", "ash use a"),
+        ("status -C a", "ash status"),
+        ("again -C @api", "ash @api again"),
+        ("@api run aid pwd", "ash run -C @api aid pwd"),
+        ("@api log 1", "ash log 1"),
+        ("@api status", "ash status"),
+        (
+            "@api start srv -- aid sleep 1",
+            "ash start -C @api srv -- aid sleep 1",
+        ),
+        ("@api use", "ash use @api"),
+    ] {
+        let given: Vec<&str> = given.split(' ').collect();
+        let output = workspace.run(&given);
+        assert_eq!(output.exit, 125, "{given:?}: {}", output.out);
+        let (_, command) = output.error.split_once("\nuse: ").expect(&output.error);
+        let command = command.lines().next().unwrap().replace(['\'', '"'], "");
+        assert_eq!(command, expected, "{given:?}");
+        let words: Vec<&str> = command.split(' ').skip(1).collect();
+        if !words.contains(&"again") {
+            let output = workspace.run(&words);
+            assert_eq!(output.exit, 0, "{command}: {}", output.error);
+        }
+    }
+    let error = workspace.run(&["again", "-C", "b"]).error;
+    assert!(error.contains("\nuse: ash bind b b && ash "), "{error}");
+    let output = workspace.run(&["@api", "--", "log-of-nobody"]);
+    assert_eq!(output.exit, 127, "{}", output.out);
+}
+
+#[test]
 fn targets_run_in_the_order_of_the_command_line() {
     let workspace = Workspace::new();
     workspace.run(&["bind", "x", "b"]);

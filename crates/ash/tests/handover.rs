@@ -188,10 +188,22 @@ fn notes_come_along_while_they_hold() {
         text.ends_with("\nnote one.txt:1: holds a number\n"),
         "{text}"
     );
+    workspace.put("b/two.txt", "2\n");
+    said(
+        &workspace,
+        &["bind", "lib", "../b", "--session", &session],
+        "",
+    );
+    ard(&["note", "add", "../b/two.txt:1", "in the other one"]);
+    let text = show();
+    assert!(
+        text.contains("\nnote @lib/two.txt:1: in the other one\n"),
+        "{text}"
+    );
     workspace.put("a/one.txt", "9\n");
     let text = show();
     let outdated = "\n1 note about code that has changed: ard note list\n";
-    assert!(text.ends_with(outdated), "{text}");
+    assert!(text.contains(outdated), "{text}");
 }
 
 #[test]

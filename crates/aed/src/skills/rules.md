@@ -4,7 +4,7 @@
 
 ```sh
 aed replace 'old' 'new' @lib/src/a.rs    # after: ash bind lib ../lib
-aed apply ../lib/src/a.rs --root .. <<'AED'
+aed apply ../lib/src/a.rs --root .. <<'AED'    # without a name
 ```
 
 Only files in and below the current directory can be changed, or that of `--root` instead. A name
@@ -35,11 +35,7 @@ that is protected or cannot be used; 3 other number of matches than expected; 4 
 meanwhile; 5 writing failed, all restored; 6 writing failed, not all restored. Nothing was
 written unless it is 0 or 6.
 
-## With the other two, if they are installed
-
-- Read code and history with `ard`, change files with `aed`, build and test with `ash run`.
-- Call `ard` and `aed` directly, not through `ash run`, and do not pipe a build or test into `ard`: `ash` keeps the exit code and the whole log.
-- After a change, test in the same call: `aed apply FILE <<'AED' && ash run -- cargo test`.
+{{together}}
 
 ## Options of every command
 

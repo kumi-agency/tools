@@ -35,7 +35,7 @@ const DEFAULT_READY_WAIT: Duration = Duration::from_secs(30);
 const PROBE: Duration = Duration::from_secs(5);
 
 pub fn run(context: &Context, args: RunArgs, has_dashes: bool) -> Result<Response, Error> {
-    let choice = choice(&args.nodes)?;
+    let choice = choice(&args.nodes, &args.command, &context.rest_of_run)?;
     let job = NewJob {
         name: None,
         env_files: env_files(&args.place)?,
@@ -78,7 +78,7 @@ pub fn run(context: &Context, args: RunArgs, has_dashes: bool) -> Result<Respons
     report.print(all)
 }
 
-fn choice(args: &NodesArgs) -> Result<Choice, Error> {
+fn choice(args: &NodesArgs, command: &[OsString], words: &[String]) -> Result<Choice, Error> {
     if args.all {
         return Ok(Choice::All);
     }
@@ -86,7 +86,7 @@ fn choice(args: &NodesArgs) -> Result<Choice, Error> {
         return Ok(Choice::Tags(args.tag.clone()));
     }
     match args.node.is_empty() {
-        true => Err(which_node()?),
+        true => Err(which_node(command, words)?),
         false => Ok(Choice::Names(args.node.clone())),
     }
 }
@@ -96,8 +96,21 @@ fn max_total(args: &TotalArgs) -> usize {
         .map_or(DEFAULT_MAX_TOTAL, |max| max.get())
 }
 
-fn which_node() -> Result<Error, Error> {
+fn which_node(command: &[OsString], words: &[String]) -> Result<Error, Error> {
     let nodes = Nodes::load()?;
+    if let [first, _, ..] = command
+        && let Some(first) = first.to_str()
+        && let node = first.strip_prefix('@').unwrap_or(first)
+        && nodes.nodes.contains_key(node)
+        && let Some(at) = words.iter().position(|word| word == first)
+    {
+        let start = ["arc", "run", "-n", node].map(str::to_owned);
+        let command = [&start[..], &words[..at], &words[at + 1..]].concat();
+        let command = ash::text::command_line(&command);
+        return Ok(Error::usage(format!(
+            "name the node with -n\nuse: {command}"
+        )));
+    }
     let names: Vec<&str> = nodes.nodes.keys().map(String::as_str).collect();
     let all = if names.len() > 1 {
         "\nfor all of them: --all"

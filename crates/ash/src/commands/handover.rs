@@ -440,6 +440,20 @@ impl HandoverData {
             && self.outdated_notes == 0
     }
 
+    fn named(&self, path: &str) -> String {
+        let of = |slot: &&Slot| {
+            let rest = path.strip_prefix(&*slot.dir)?;
+            let is_below = rest.is_empty() || rest.starts_with(['/', '\\']);
+            is_below.then(|| format!("@{}{}", slot.name, rest.replacen('\\', "/", 1)))
+        };
+        let slots = self.slots.iter();
+        let slots = slots.filter(|slot| of(slot).is_some());
+        let nearest = slots.max_by_key(|slot| slot.dir.len());
+        nearest
+            .and_then(|slot| of(&slot))
+            .unwrap_or_else(|| path.to_owned())
+    }
+
     fn text(&self, state: &State, max: usize) -> String {
         if self.is_empty() {
             return "[ash] nothing to hand over: no change, run, job or note\n".to_owned();
@@ -467,6 +481,7 @@ impl HandoverData {
                 ..
             } = one;
             let files = plural(one.total_files, "file");
+            let dir = self.named(dir);
             lines.push(format!("changed in {dir}: {files}, +{added} -{removed}"));
             for file in one.files.iter().take(MAX_FILES) {
                 let counts = match (file.added, file.removed) {
@@ -507,7 +522,11 @@ impl HandoverData {
             let line = note.start.map_or(String::new(), |line| format!(":{line}"));
             let symbol = note.symbol.as_ref();
             let symbol = symbol.map_or(String::new(), |name| format!(" {name}"));
-            format!("note {}{line}{symbol}: {}", note.path, note.text)
+            format!(
+                "note {}{line}{symbol}: {}",
+                self.named(&note.path),
+                note.text
+            )
         });
         lines.extend(noted);
         let mut text = String::new();

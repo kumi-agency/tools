@@ -43,6 +43,8 @@ use tally::{Found, Tally};
 const BATCH: usize = 32;
 const WHOLE_CONTEXT: usize = 3;
 
+const MIN_CHARS_OF_MATCH: usize = 4;
+
 #[derive(Debug, Clone, Default)]
 pub struct Query {
     pub pattern: String,
@@ -70,15 +72,32 @@ pub struct Query {
 pub fn search(query: &Query, config: &Config) -> Result<SearchResult, Error> {
     let query = query.without_unused();
     let regex = compile(&query)?;
-    let wanted = Page::new(&query, config).wanted();
+    let most = NonZeroUsize::MIN.saturating_add(config.max_chars.get() / MIN_CHARS_OF_MATCH);
+    let all = &Config {
+        max_matches: match config.is_limit_given {
+            true => config.max_matches,
+            false => config.max_matches.max(most),
+        },
+        ..config.clone()
+    };
+    let wanted = Page::new(&query, all).wanted();
     let query = &query.with_stdin(&regex, wanted, false, config);
     check_negated(query, config)?;
     let mut page = Page::new(query, config);
-    run(query, regex, config, &mut page)?;
-    if page.has_matches() {
-        return Ok(page.finish());
+    run(query, regex.clone(), config, &mut page)?;
+    if !page.has_matches() {
+        return Err(nothing_to_show(query, config, page.tally()));
     }
-    Err(nothing_to_show(query, config, page.tally()))
+    let result = page.finish();
+    if result.data.more && result.data.remaining_matches <= most.get() && all != config {
+        let mut page = Page::new(query, all);
+        run(query, regex, all, &mut page)?;
+        let whole = page.finish();
+        if !whole.data.more && whole.lost_context.is_none() {
+            return Ok(whole);
+        }
+    }
+    Ok(result)
 }
 
 pub fn list(

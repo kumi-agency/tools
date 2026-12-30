@@ -47,7 +47,7 @@ fn one_guide_leads_to_all_tools() {
         "{guide}"
     );
     assert!(guide.contains("\n`ash` "), "{guide}");
-    assert!(guide.contains("`TOOL --help`"), "{guide}");
+    assert!(guide.contains("`TOOL COMMAND --help`"), "{guide}");
 }
 
 #[test]
@@ -62,14 +62,19 @@ fn the_skill_of_the_program_leads_to_the_others() {
 }
 
 #[test]
-fn the_three_tools_share_the_work() {
-    let part = "\n## With the other two, if they are installed\n\n\
-        - Read code and history with `ard`, change files with `aed`, build and test with `ash run`.\n\
-        - Call `ard` and `aed` directly, not through `ash run`, and do not pipe a build or test into \
-        `ard`: `ash` keeps the exit code and the whole log.\n\
-        - After a change, test in the same call: `aed apply FILE <<'AED' && ash again`.\n\n";
+fn all_tools_share_the_text_about_their_work() {
+    let part = include_str!("../../ard/src/guide/together.md");
+    let workspace = Workspace::new();
+    for tool in ["ash", "ard", "aed"] {
+        let mut command = std::process::Command::new(tool);
+        command
+            .args(["skills", "rules"])
+            .current_dir(&workspace.root);
+        let rules = common::finish(command, "").out.replace('\r', "");
+        assert!(rules.contains(&part.replace('\r', "")), "{tool}: {rules}");
+    }
     let rules = printed(&["skills", "rules"]);
-    for part in [part, "Exit codes: ", "`--max-chars N`"] {
+    for part in ["Exit codes: ", "`--max-chars N`"] {
         assert!(rules.contains(part), "{part}");
     }
 }
@@ -286,6 +291,128 @@ fn every_example_works() {
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
     assert!(done.len() >= 10, "{done:?}");
+}
+
+#[cfg(unix)]
+fn two_repositories(workspace: &Workspace) {
+    let many = "    # more\n".repeat(50);
+    let a = format!("def old_name():\n    return 'old'\n\n\ndef long():\n{many}    return 1\n");
+    let file = |name: &str, text: &str| {
+        let path = workspace.path(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    file("app/a.py", &a.replace("'old'", "'old text'"));
+    file(
+        "app/b.py",
+        "a line\n\n\ndef test_x():\n    assert old_name()\n",
+    );
+    file("app/src/c.py", "from a import old_name\n");
+    file("lib/a.py", &a);
+    for name in ["app", "lib"] {
+        for args in ["init -q", "add .", "commit -qm Start"] {
+            let mut git = std::process::Command::new("git");
+            git.args(["-c", "user.name=a", "-c", "user.email=a@example.com"]);
+            git.args(args.split(' ')).current_dir(workspace.path(name));
+            assert!(git.status().unwrap().success());
+        }
+    }
+    let fake = ["cargo", "make", "pytest"].map(|name| (name, "echo 1 passed"));
+    for (name, act) in fake.into_iter().chain([("npm", "exec sleep 60")]) {
+        workspace.put(&format!("bin/{name}"), format!("#!/bin/sh\n{act}\n"));
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+        std::fs::set_permissions(workspace.path(&format!("bin/{name}")), mode).unwrap();
+    }
+}
+
+#[cfg(unix)]
+fn scripts_of_the_guide() -> Vec<String> {
+    let guide = [
+        include_str!("../../ard/src/guide/ard.md"),
+        include_str!("../../ard/src/guide/aed.md"),
+        include_str!("../../ard/src/guide/ash.md"),
+    ];
+    let guide = guide.concat();
+    let blocks = guide.split("```sh\n").skip(1);
+    let mut scripts = Vec::new();
+    for block in blocks.map(|block| block.split("```").next().unwrap()) {
+        let starts = |line: &str| {
+            ["ard ", "aed ", "ash "]
+                .iter()
+                .any(|it| line.starts_with(it))
+        };
+        let in_comment = block.lines().filter_map(|line| {
+            let (_, comment) = line.split_once("  # ")?;
+            let (_, command) = comment.split_once(": ")?;
+            starts(command).then(|| command.to_owned())
+        });
+        scripts.extend(in_comment);
+        let is_one = block.contains("ash bind");
+        for line in block.lines() {
+            let line = line.split("  # ").next().unwrap().trim_end();
+            match scripts.last_mut().filter(|_| is_one || !starts(line)) {
+                Some(script) if !line.starts_with("ash bind") => {
+                    script.push('\n');
+                    script.push_str(line);
+                }
+                _ => scripts.push(line.to_owned()),
+            }
+        }
+    }
+    let with = [
+        ("NAME", "old_name"),
+        ("[FILE]", "a.py"),
+        ("CMD", "pytest"),
+        ("'old' 'new'", "'old text' 'new'"),
+    ];
+    let filled = |script: String| {
+        let mut script = script.replace("…", "a.py");
+        with.iter()
+            .for_each(|(mark, text)| script = script.replace(mark, text));
+        match script.ends_with("<<'AED' && ash again") {
+            true => script + "\n@@ append\n# The end.\nAED",
+            false => script,
+        }
+    };
+    scripts.into_iter().map(filled).collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn every_example_of_the_guide_works() {
+    let workspace = project();
+    two_repositories(&workspace);
+    workspace.run(&["bind", "lib", "lib"]);
+    let bin = workspace.path("bin");
+    let run = |script: &str| {
+        let mut command = std::process::Command::new("sh");
+        command.args(["-e", "-c", script]);
+        for (name, value) in workspace.command::<&str>(&[]).get_envs() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        let path = std::env::var_os("PATH").unwrap();
+        let ash = std::path::Path::new(env!("CARGO_BIN_EXE_ash")).parent();
+        let own = [&*bin, ash.unwrap(), common::aid().parent().unwrap()];
+        let own = own.map(std::path::Path::to_owned).into_iter();
+        let path = std::env::join_paths(own.chain(std::env::split_paths(&path)));
+        command.env("PATH", path.unwrap());
+        command.current_dir(workspace.path("app"));
+        common::finish(command, "")
+    };
+    run("ash run -- cargo test");
+    let scripts = scripts_of_the_guide();
+    for script in &scripts {
+        let output = run(script);
+        assert_eq!(output.exit, 0, "{script}: {output:?}");
+        assert_eq!(output.error, "", "{script}");
+        assert_ne!(output.out, "", "{script}");
+        let output = run("git checkout -q . && git -C ../lib checkout -q .");
+        assert_eq!(output.exit, 0, "{output:?}");
+    }
+    assert!(scripts.len() >= 18, "{scripts:#?}");
 }
 
 #[test]

@@ -11,7 +11,8 @@ ard search open_file @web src
 ```
 
 - `ard @web COMMAND` prints paths from that directory, which is shorter, and the commands
-  behind `next:` begin with `ard @web`, too. With `@web` in a path, whole paths are printed.
+  behind `next:` begin with `ard @web`, too. With `@web` in a path, those that are printed begin with
+  `@web/`, too, and `aed` takes them as they are. JSON has whole paths.
 - A name takes lowercase letters, digits, `-` and `_`, and is not `all`. Binding the same directory again is
   fine. A name that stands for another one is refused, as somebody may use it; take another
   name, or add `--force`.
@@ -27,6 +28,7 @@ Without a name, `ard -C ../web diff` goes to a directory for one command, and a 
 `diff`, `log`, `blame` or `HEAD:FILE` leads to the repository that holds the file, also if the
 file is gone. Revisions are those of that repository.
 
+- A `diff` has one repository, so ask for each: `ard diff && ard @web diff`.
 - `ard -C` comes before the command. After `ard search`, it is the number of lines around a match.
   Paths start in that directory, those that are printed, too, and `next:` repeats the option.
 - A worktree, submodule or repository inside of this one is found by its files. The submodule

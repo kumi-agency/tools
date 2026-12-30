@@ -1,5 +1,6 @@
 mod cli;
 mod commands;
+mod hints;
 mod skills;
 
 use std::ffi::OsString;
@@ -28,6 +29,7 @@ fn call(mut args: Vec<OsString>) -> ExitCode {
     let given = cli::given_command(&definition, &args);
     let own = &args[..given.map_or(args.len(), |given| given.start)];
     let is_json = own.iter().skip(1).any(|arg| arg == "--json");
+    let as_given = args.clone();
     let rest_of_run = cli::without_nodes(&definition, &args, given);
     let has_dashes = given.is_some_and(|given| given.has_dashes);
     if let Some(given) = given.filter(|given| !given.has_dashes) {
@@ -38,7 +40,7 @@ fn call(mut args: Vec<OsString>) -> ExitCode {
         .and_then(|matches| Cli::from_arg_matches(&matches));
     match parsed {
         Ok(cli) => execute(cli, has_dashes, rest_of_run),
-        Err(error) => explain(&error, &definition, &args, is_json).print(),
+        Err(error) => explain(&error, &definition, &as_given, is_json).print(),
     }
 }
 
@@ -106,6 +108,14 @@ fn explain(
             exit: exit::FAILURE,
             ..Response::said(String::new())
         },
+        ErrorKind::UnknownArgument
+        | ErrorKind::InvalidSubcommand
+        | ErrorKind::MissingRequiredArgument
+            if hints::for_place(definition, args).is_some() =>
+        {
+            let message = hints::for_place(definition, args).unwrap_or_default();
+            Response::refused(None, Error::usage(message), is_json)
+        }
         _ => {
             let message = error.to_string();
             let message = message.trim().strip_prefix("error: ").unwrap_or(&message);

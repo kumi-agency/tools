@@ -38,7 +38,7 @@ pub fn of(command: Option<&str>) -> Skill {
     let (topic, text) = *known.unwrap_or(&SKILLS[0]);
     Skill {
         topic,
-        text: text.replace(OPTIONS, &options(topic)),
+        text: with_all(text, topic),
     }
 }
 
@@ -68,6 +68,12 @@ pub fn find(command: Option<&str>) -> Result<Skill, Error> {
         format!("no command is called '{name}'; there are skills for {topics}")
     };
     Err(Error::usage(message))
+}
+
+fn with_all(text: &str, topic: &str) -> String {
+    let (mark, others) = guide::WITH_OTHERS;
+    let text = text.replace(mark, others.trim_end());
+    text.replace(OPTIONS, &options(topic))
 }
 
 fn options(topic: &str) -> String {
