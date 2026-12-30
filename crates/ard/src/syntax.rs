@@ -15,9 +15,11 @@ use crate::language::Language;
 use crate::model::{Error, ErrorCode};
 use crate::query::Query;
 use crate::reader::{binary, cannot_read};
+use crate::table::{Facts, Table};
 use crate::{shell, swift};
 
 pub const MAX_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_LARGE_BYTES: u64 = 256 * 1024 * 1024;
 
 const MAX_SCOPE: usize = 1000;
 
@@ -40,12 +42,16 @@ macro_rules! kinds {
 
 kinds! {
     Actor "actor",
+    Alter "alter",
     Annotation "annotation",
     Block "block",
     Class "class",
+    Column "column",
+    Columns "columns",
     Concept "concept",
     Const "const",
     Constructor "constructor",
+    Cte "cte",
     Delegate "delegate",
     Destructor "destructor",
     Enum "enum",
@@ -53,6 +59,7 @@ kinds! {
     Extension "extension",
     Function "function",
     Impl "impl",
+    Index "index",
     Indexer "indexer",
     Interface "interface",
     Item "item",
@@ -65,16 +72,29 @@ kinds! {
     Namespace "namespace",
     Object "object",
     Operator "operator",
+    Package "package",
+    Policy "policy",
+    Procedure "procedure",
     Property "property",
     Protocol "protocol",
+    Query "query",
     Record "record",
+    Row "row",
+    Rows "rows",
+    Schema "schema",
     Section "section",
+    Sequence "sequence",
+    Statement "statement",
+    Statements "statements",
     Static "static",
     Struct "struct",
+    Table "table",
     Trait "trait",
+    Trigger "trigger",
     Type "type",
     Union "union",
     Variable "variable",
+    View "view",
 }
 
 impl Serialize for Kind {
@@ -116,8 +136,13 @@ impl Kind {
                 | Self::Indexer
                 | Self::Method
                 | Self::Operator
+                | Self::Procedure
                 | Self::Property
         )
+    }
+
+    pub(crate) fn is_run(self) -> bool {
+        matches!(self, Self::Section | Self::Rows | Self::Statements)
     }
 
     pub(crate) fn is_value(self) -> bool {
@@ -159,8 +184,8 @@ pub struct Outline {
 pub(crate) enum Structure {
     Code(Tree),
     Data(Parts),
-    #[cfg_attr(not(feature = "markdown"), expect(dead_code))]
-    None,
+    Table(Box<Facts>, Unparsed),
+    Plain(Unparsed),
 }
 
 impl Structure {
@@ -168,7 +193,7 @@ impl Structure {
         match self {
             Self::Code(tree) => Unparsed::of(tree.root_node(), text),
             Self::Data(parts) => parts.unparsed(),
-            Self::None => Unparsed::default(),
+            Self::Plain(unparsed) | Self::Table(_, unparsed) => unparsed.clone(),
         }
     }
 }
@@ -177,7 +202,21 @@ pub fn parse(path: &Path) -> Result<Outline, Error> {
     parse_content(path, &mut Content::open(path)?)
 }
 
-pub(crate) fn parse_content(path: &Path, file: &mut Content) -> Result<Outline, Error> {
+pub(crate) fn max_bytes(path: &Path) -> u64 {
+    match Language::of(path) {
+        Some(language) if language.may_be_large() => MAX_LARGE_BYTES,
+        _ => MAX_BYTES,
+    }
+}
+
+pub(crate) struct Text {
+    pub text: String,
+    pub language: Language,
+    pub encoding: TextEncoding,
+    pub replacements: usize,
+}
+
+pub(crate) fn read_text(path: &Path, file: &mut Content) -> Result<Text, Error> {
     let failed = |error| cannot_read(path, &error);
     let Some(encoding) = encoding::sniff(file).map_err(failed)? else {
         return Err(binary(path));
@@ -186,11 +225,25 @@ pub(crate) fn parse_content(path: &Path, file: &mut Content) -> Result<Outline, 
         Ok(language) => language,
         Err(error) => script_language(file).map_err(failed)?.ok_or(error)?,
     };
-    if file.size().map_err(failed)? > MAX_BYTES {
+    if file.size().map_err(failed)? > max_bytes(path) {
         return Err(too_large(path));
     }
     let (text, encoding, replacements) = decode(file, encoding).map_err(failed)?;
-    let language = language.refine(path, &text);
+    Ok(Text {
+        language: language.refine(path, &text),
+        text,
+        encoding,
+        replacements,
+    })
+}
+
+pub(crate) fn parse_content(path: &Path, file: &mut Content) -> Result<Outline, Error> {
+    let Text {
+        text,
+        language,
+        encoding,
+        replacements,
+    } = read_text(path, file)?;
     let (tree, symbols) = symbols_of(&text, language);
     let breaks = text.bytes().filter(|byte| *byte == b'\n').count();
     let open_line = !text.is_empty() && !text.ends_with('\n');
@@ -230,7 +283,7 @@ impl Parsed {
         match &self.tree {
             Structure::Code(tree) => tree.root_node().has_error(),
             Structure::Data(parts) => !parts.unparsed().is_empty(),
-            Structure::None => false,
+            Structure::Plain(unparsed) | Structure::Table(_, unparsed) => !unparsed.is_empty(),
         }
     }
 
@@ -256,7 +309,11 @@ pub fn parse_text(path: &Path, text: &str) -> Result<Parsed, Error> {
 fn too_large(path: &Path) -> Error {
     Error::new(
         ErrorCode::Io,
-        format!("'{}' is over 10 MB, the limit for outlines", path.display()),
+        format!(
+            "'{}' is over {} MB, the limit for outlines",
+            path.display(),
+            max_bytes(path) / (1024 * 1024)
+        ),
     )
 }
 
@@ -275,14 +332,24 @@ fn decode(
 }
 
 fn symbols_of(text: &str, language: Language) -> (Structure, Vec<Symbol>) {
+    if language.is_table() {
+        let table = Table::new(text, language);
+        let tree = Structure::Table(Box::new(table.facts), table.unparsed);
+        return (tree, table.symbols);
+    }
     if language.is_data() {
         let parts = Parts::new(text, language);
         let symbols = parts.symbols(text);
         return (Structure::Data(parts), symbols);
     }
+    if language == Language::Sql {
+        let (symbols, unparsed) = crate::sql::symbols(text);
+        return (Structure::Plain(unparsed), symbols);
+    }
     #[cfg(feature = "markdown")]
     if language.is_markdown() {
-        return (Structure::None, crate::markdown::sections(text, language));
+        let sections = crate::markdown::sections(text, language);
+        return (Structure::Plain(Unparsed::default()), sections);
     }
     let (grammar, query) = language.definition().expect("the language is supported");
     let query = Query::new(&grammar, query);

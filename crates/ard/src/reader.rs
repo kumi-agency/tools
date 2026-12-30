@@ -93,6 +93,7 @@ pub struct Line {
 pub(crate) enum View {
     Notebook { cells: usize, is_renumbered: bool },
     Pdf,
+    Row,
 }
 
 #[derive(Debug)]
@@ -274,7 +275,9 @@ fn scan_file(
     });
     let hidden = not_reached.into_iter().chain(cut).collect();
     let has_outline = Language::supported(path).is_ok()
-        && file.size().is_ok_and(|length| length <= syntax::MAX_BYTES);
+        && file
+            .size()
+            .is_ok_and(|length| length <= syntax::max_bytes(path));
     let end = scanner.lines.last().map_or(0, |line| line.n);
     let reading = Reading {
         data: ReadData {
@@ -472,7 +475,9 @@ impl Reading {
                 text: &line.text,
                 truncated_chars: line.truncated_chars,
             };
-            if line.heading && view == View::Pdf {
+            if view == View::Row {
+                let _ = writeln!(out, "{shown}");
+            } else if line.heading && view == View::Pdf {
                 let mut last = line.n;
                 while let Some(next) = lines.next_if(|next| next.heading && next.text == line.text)
                 {
@@ -583,6 +588,7 @@ impl Reading {
         let data = &self.data;
         let range = line_range(data.start, data.end.max(data.start));
         let what = match view {
+            View::Row => format!("{} | row", data.total_lines),
             View::Pdf => format!("{} | text of a PDF", plural(data.total_lines, "page")),
             View::Notebook {
                 cells,
@@ -644,6 +650,7 @@ pub(crate) fn push_cut_lines(out: &mut String, cut: &[&Resume], path: &Path, lim
     let label = match first {
         Resume::Column { line, .. } => format!("rest of line {line}"),
         Resume::Whole { line, .. } => format!("whole line {line}"),
+        Resume::Row { line, .. } => format!("whole row {line}"),
         _ => return,
     };
     if let Some(command) = command_line(&first.args(path, limits)) {

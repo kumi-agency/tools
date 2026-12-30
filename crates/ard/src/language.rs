@@ -19,15 +19,19 @@ pub enum Language {
     Kotlin,
     Swift,
     Shell,
+    Sql,
     Json,
     Yaml,
     Toml,
+    Ini,
+    Csv,
+    Tsv,
     Markdown,
     Mdx,
 }
 
 impl Language {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 23] = [
         Self::Rust,
         Self::Python,
         Self::TypeScript,
@@ -42,9 +46,13 @@ impl Language {
         Self::Kotlin,
         Self::Swift,
         Self::Shell,
+        Self::Sql,
         Self::Json,
         Self::Yaml,
         Self::Toml,
+        Self::Ini,
+        Self::Csv,
+        Self::Tsv,
         Self::Markdown,
         Self::Mdx,
     ];
@@ -59,6 +67,9 @@ impl Language {
             }
             ".bashrc" | ".bash_profile" | ".bash_aliases" | ".profile" | ".zshrc" | ".zshenv"
             | ".zprofile" => return Some(Self::Shell),
+            ".env" | ".envrc" | ".editorconfig" | ".gitconfig" | ".gitmodules" | ".npmrc"
+            | ".flake8" | ".pylintrc" | ".coveragerc" => return Some(Self::Ini),
+            name if name.starts_with(".env.") => return Some(Self::Ini),
             _ => {}
         }
         let extension = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -78,15 +89,37 @@ impl Language {
             "kt" | "kts" => Self::Kotlin,
             "swift" => Self::Swift,
             "sh" | "bash" | "zsh" | "ksh" => Self::Shell,
+            "sql" | "ddl" | "dml" | "pgsql" | "psql" | "mysql" | "tsql" | "plsql" | "pls"
+            | "pks" | "pkb" | "prc" | "hql" => Self::Sql,
             "json" | "jsonc" | "json5" | "jsonl" | "ndjson" | "geojson" | "webmanifest" => {
                 Self::Json
             }
             "yaml" | "yml" => Self::Yaml,
             "toml" => Self::Toml,
+            "ini" | "cfg" | "properties" | "env" | "desktop" | "service" | "socket" | "timer" => {
+                Self::Ini
+            }
+            "csv" | "psv" => Self::Csv,
+            "tsv" | "tab" => Self::Tsv,
             "md" | "markdown" | "mdown" | "mkd" | "mdc" => Self::Markdown,
             "mdx" => Self::Mdx,
             _ => return None,
         })
+    }
+
+    pub fn is_told_by(path: &Path) -> bool {
+        let words = [
+            "desktop",
+            "env",
+            "properties",
+            "service",
+            "socket",
+            "tab",
+            "timer",
+        ];
+        let extension = path.extension().and_then(|extension| extension.to_str());
+        let is_word = extension.is_some_and(|extension| words.contains(&extension));
+        Self::of(path).is_some() && (!is_word || path.is_file())
     }
 
     pub fn of_script(line: &str) -> Option<Self> {
@@ -178,9 +211,13 @@ impl Language {
             Self::Kotlin => "kotlin",
             Self::Swift => "swift",
             Self::Shell => "shell",
+            Self::Sql => "sql",
             Self::Json => "json",
             Self::Yaml => "yaml",
             Self::Toml => "toml",
+            Self::Ini => "ini",
+            Self::Csv => "csv",
+            Self::Tsv => "tsv",
             Self::Markdown => "markdown",
             Self::Mdx => "mdx",
         }
@@ -195,12 +232,22 @@ impl Language {
     }
 
     pub fn is_data(self) -> bool {
-        matches!(self, Self::Json | Self::Yaml | Self::Toml)
+        matches!(self, Self::Json | Self::Yaml | Self::Toml | Self::Ini) || self.is_table()
+    }
+
+    pub fn is_table(self) -> bool {
+        matches!(self, Self::Csv | Self::Tsv)
+    }
+
+    pub fn may_be_large(self) -> bool {
+        self.is_table() || self == Self::Sql
     }
 
     pub fn noun(self) -> &'static str {
         if self.is_markdown() {
             "section"
+        } else if self.is_table() {
+            "column"
         } else if self.is_data() {
             "part"
         } else {
@@ -211,7 +258,13 @@ impl Language {
     pub fn is_included(self) -> bool {
         match self {
             Self::Markdown | Self::Mdx => cfg!(feature = "markdown"),
-            Self::Json | Self::Yaml | Self::Toml => true,
+            Self::Json
+            | Self::Yaml
+            | Self::Toml
+            | Self::Ini
+            | Self::Csv
+            | Self::Tsv
+            | Self::Sql => true,
             _ => self.definition().is_some(),
         }
     }
@@ -254,7 +307,13 @@ impl Language {
             Self::Kotlin => definition!("kotlin", tree_sitter_kotlin::LANGUAGE, "kotlin"),
             Self::Swift => definition!("swift", tree_sitter_swift::LANGUAGE, "swift"),
             Self::Shell => definition!("shell", tree_sitter_bash::LANGUAGE, "shell"),
-            Self::Json | Self::Yaml | Self::Toml => None,
+            Self::Json
+            | Self::Yaml
+            | Self::Toml
+            | Self::Ini
+            | Self::Csv
+            | Self::Tsv
+            | Self::Sql => None,
             Self::Markdown | Self::Mdx => None,
         }
     }

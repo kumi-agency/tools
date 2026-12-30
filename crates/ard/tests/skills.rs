@@ -217,6 +217,11 @@ fn project() -> Repo {
     );
     repo.write("tests/a.py", "def test_x():\n    pass\n");
     repo.write(
+        "data.csv",
+        "id,name,price,kind\n".to_owned() + &"7,a,1.5,new\n".repeat(60),
+    );
+    repo.write("schema.sql", "CREATE TABLE users (id int);\n");
+    repo.write(
         "out.log",
         "line\n".repeat(9000) + "error: it failed\nthe end\n",
     );

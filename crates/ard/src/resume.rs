@@ -9,21 +9,52 @@ use crate::names::named_arg;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Resume {
-    Line { start: usize, end: Option<usize> },
-    Column { line: usize, col: usize },
-    Whole { line: usize, width: usize },
-    Symbols { skip: usize },
-    Signature { lines: Lines, width: Option<usize> },
+    Line {
+        start: usize,
+        end: Option<usize>,
+    },
+    Column {
+        line: usize,
+        col: usize,
+    },
+    Whole {
+        line: usize,
+        width: usize,
+    },
+    Row {
+        line: usize,
+        width: usize,
+        chars: usize,
+    },
+    Symbols {
+        skip: usize,
+    },
+    Signature {
+        lines: Lines,
+        width: Option<usize>,
+    },
 }
 
 impl Resume {
     pub fn args(&self, path: &Path, limits: &Overrides) -> Vec<OsString> {
+        if let Self::Row { line, width, chars } = *self {
+            let mut place = operand(path);
+            place.push(format!(":{line}"));
+            let mut args = vec!["ard".into(), "symbol".into(), place];
+            let limits = Overrides {
+                max_chars: NonZeroUsize::new(chars),
+                max_line_len: NonZeroUsize::new(width),
+                ..limits.clone()
+            };
+            push_limits(&mut args, &limits);
+            return args;
+        }
         let mut args = match self {
             Self::Line { .. }
             | Self::Column { .. }
             | Self::Whole { .. }
             | Self::Signature { .. } => read_args(path),
-            Self::Symbols { .. } => outline_args(path),
+            Self::Symbols { .. } | Self::Row { .. } => outline_args(path),
         };
         let mut option = |name: &str, value: usize| {
             args.push(name.into());
@@ -57,6 +88,7 @@ impl Resume {
                 option("-e", line);
                 max_line_len = NonZeroUsize::new(width);
             }
+            Self::Row { .. } => {}
             Self::Symbols { skip } => {
                 option("--skip", skip);
                 max_line_len = limits.max_line_len;

@@ -424,3 +424,44 @@ fn scripts_without_an_extension_are_told_by_their_first_line() {
         "{errors}"
     );
 }
+
+#[test]
+fn settings_give_their_keys_and_no_values() {
+    let env = "# Database\nURL=postgres://hunter2@h\nexport POOL=5\nKEY=\"-----BEGIN\nabc=def\n-----END\"\nLAST='x'\n";
+    let dir = write(".env.local", env);
+    assert_eq!(
+        stdout(&dir, &["outline", ".env.local"]),
+        ".env.local | 7 lines | 1 part\n1-7\tURL, POOL, KEY, LAST\n"
+    );
+    assert_eq!(
+        stdout(&dir, &["symbol", ".env.local", "KEY", "-N"]),
+        ".env.local:4-6 | key KEY\nKEY=\"-----BEGIN\nabc=def\n-----END\"\n"
+    );
+    let cfg = "[metadata]\nname = x\nversion: 1.0\n\n[options]\ninstall_requires =\n    requests>=2\n    flask\n; end\n\n[tool:pytest]\naddopts = -q\n";
+    let dir = write("setup.cfg", cfg);
+    assert_eq!(
+        stdout(&dir, &["outline", "setup.cfg"]),
+        "setup.cfg | 12 lines | 3 parts\n\
+         1-3\tmetadata | 2 keys: name, version\n\
+         5-8\toptions | 1 key: install_requires\n\
+         11-12\ttool:pytest | 1 key: addopts\n"
+    );
+    assert_eq!(
+        stdout(&dir, &["symbol", "setup.cfg", "options.install_requires"]),
+        "setup.cfg:6-8 | key options::install_requires\n\
+         6\tinstall_requires =\n7\t    requests>=2\n8\t    flask\n"
+    );
+    let properties = "a.b=1\nlong=one \\\n  two=three\nurl: http://x=y\n! end\n";
+    let dir = write("a.properties", properties);
+    assert_eq!(
+        stdout(&dir, &["outline", "a.properties"]),
+        "a.properties | 5 lines | 1 part\n1-4\ta.b, long, url\n"
+    );
+}
+
+#[test]
+fn a_name_that_ends_like_a_file_of_settings_is_still_a_name() {
+    let dir = write("a.py", "class process:\n    def env(self):\n        pass\n");
+    let out = stdout(&dir, &["symbol", "process.env"]);
+    assert!(out.starts_with("a.py:2-3 | method process::env\n"), "{out}");
+}

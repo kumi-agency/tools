@@ -6,6 +6,8 @@ ard outline src/net                 # one directory
 ard outline --max-chars 2000        # fewer names; enough to see which files there are
 ard outline src/a.rs                # the symbols of a source file
 ard outline README.md               # the sections of a document
+ard outline data.csv                # its columns, with their types and ranges
+ard outline schema.sql              # its tables, views, functions and rows
 ard outline src/a.rs src/net        # several at once, within one budget
 ard outline v1.0:src/a.rs           # what a file defined in a release
 ```
@@ -36,7 +38,7 @@ doc comments directly above it; in Go, C, C++, Python, Ruby and Shell, with any 
 Fields, enum members, imports and local variables are not listed.
 
 Languages: Rust, Python, TypeScript, TSX, JavaScript, JSX, Go, C, C++, Java, C#, Ruby, Kotlin,
-Swift and Shell (`.sh`, `.bash`, `.zsh`, `.ksh`), told by the file extension. A shell script
+Swift, Shell (`.sh`, `.bash`, `.zsh`, `.ksh`) and SQL, told by the file extension. A shell script
 without one goes by the `#!` in its first line if it is given as a file.
 
 - Under a function, constant or property of 100 lines or more, lines marked `block` show its
@@ -54,6 +56,39 @@ without one goes by the `#!` in its first line if it is given as a file.
   it. In Kotlin, `fun Hike.toEntity()` is `Hike::toEntity`, and members of an unnamed companion
   object are in `Companion`.
 
+## SQL
+
+Read statement by statement, whatever the dialect: PostgreSQL, MySQL, SQL Server, Oracle and
+others, with dumps, migrations and models of dbt.
+
+- What is created is listed with its kind: `table app::users | 4 columns: id, email, …`, `view`,
+  `function`, `procedure`, `trigger`, `index`, `type`, `policy` and so on. Of an Oracle `package`,
+  the routines in it are listed, too.
+- `alter` is a change of a table. `rows app::users | 5000 rows` stands for all the `INSERT` or `COPY`
+  of a table in a row.
+- `query` is a `SELECT`, `UPDATE`, `DELETE` or `MERGE` with the tables it takes from. It has a name if a
+  comment such as `-- name: GetUser` is above it. The parts of its `WITH` are listed as `cte`.
+- All else, such as `SET` and `DROP`, is counted in lines marked `statements`. What a function or a
+  string with SQL creates is not listed.
+
+## Tables of values
+
+Of CSV and TSV files (also `.psv` and `.tab`), the first line tells the number of rows and columns, and
+what is unusual: `no header`, `header in line 4`, `separated by ';'`, rows with more or fewer
+fields than the others. The separator is found by the content. Then each line gives the number and the
+name of a column and what is in it:
+
+- `integer 1 to 5000`, `number`, `date 2024-01-02 to 2024-12-30`, `datetime`, `time`, `true, false`,
+  `digits` (such as `007`), `text`. `text: new | old` are all the values there are, if there are up to 8
+  and they come again and again.
+- `unique`: no value comes twice. `12 empty`: also counts `NULL` and `\N`, and `NA` among numbers.
+  `3 other values from line 57 on` do not have the type of the rest.
+- Of columns named like `password` or `token`, neither values nor ranges are shown.
+- In a file with more than 60 columns, a series such as `1/22/20 … 3/9/23` takes one line.
+- A column without a name is `c3`, by its number.
+
+`ard skills symbol` tells how to get values and rows.
+
 ## Documents and data
 
 - Markdown (also `.mdx` and `.mdc`): each line gives the first and last line of a section and
@@ -64,17 +99,20 @@ without one goes by the `#!` in its first line if it is given as a file.
   `4-7 scripts | 2 keys: build, test`. Values are left out, as they can be secrets. The items
   of a list are numbered from 0 and shown with their `name`, `title`, `id`, `uses` or `kind`.
   Large files are summed up; `ard symbol FILE KEY` finds what is not listed as well.
+- `.ini`, `.cfg`, `.properties`, `.env` (also `.env.local` and the like), `.editorconfig`, `.npmrc` and
+  units of systemd: the sections and the names of the keys, without the values.
 - YAML files with several documents and JSON Lines are lists. Comments in JSON, templates in
   YAML and files with errors are read as far as they can be.
 
 Any other file is an `unsupported_language` error with exit code 2. Read it with `ard read`.
-Files over 10 MB are refused, too.
+Files over 10 MB are refused, too; SQL and tables may have up to 256 MB.
 
 ## JSON
 
 A file has `symbols`, each with `kind`, `name`, `start`, `end`, `depth`, `signature` and
 `truncated_chars`, and `signature_lines` if its signature was cut. `partial`, `unparsed` and
-`more_unparsed` tell which lines were not understood. A directory has `files`, `groups` (many
+`more_unparsed` tell which lines were not understood. A CSV or TSV file has `table` with `rows`, `header`
+(its line), `separator`, `uneven_rows` and `first_uneven`. A directory has `files`, `groups` (many
 files of one type), `directories` (not listed) and `unreadable`. Several paths give `outlines`.
 
 ## Arguments and options

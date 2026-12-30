@@ -146,16 +146,14 @@ fn looks_like_path(arg: &OsStr) -> bool {
     let is_operator = arg.to_str().is_some_and(|arg| arg.contains("operator"));
     let is_separator = |byte: &u8| *byte == b'/' || (cfg!(windows) && *byte == b'\\');
     let has_separator = arg.as_encoded_bytes().iter().any(is_separator);
-    (has_separator && !is_operator) || Language::of(Path::new(arg)).is_some()
+    (has_separator && !is_operator) || Language::is_told_by(Path::new(arg))
 }
 
 fn can_only_be_path(arg: &OsStr) -> bool {
     let is_separator = |byte: &u8| *byte == b'/' || (cfg!(windows) && *byte == b'\\');
     let ends_as_directory = arg.as_encoded_bytes().last().is_some_and(is_separator);
     looks_like_path(arg)
-        && (ends_as_directory
-            || Language::of(Path::new(arg)).is_some()
-            || fs::metadata(arg).is_ok())
+        && (ends_as_directory || Language::is_told_by(Path::new(arg)) || fs::metadata(arg).is_ok())
 }
 
 pub fn is_name_before_file(first: &OsStr, second: &OsStr) -> bool {
@@ -429,13 +427,16 @@ fn select(
         symbols.map(move |symbol| (scan, symbol))
     });
     let mut found: Vec<(&Scan, &Symbol)> = found.collect();
-    let class = |symbol: &Symbol| match symbol.kind {
-        Kind::Section => 1,
-        Kind::Block => 2,
+    let class = |(scan, symbol): &(&Scan, &Symbol)| match symbol.kind {
+        _ if scan.language == Language::Sql => 1,
+        Kind::Section => 2,
+        Kind::Block => 3,
         _ => 0,
     };
-    let first_class = found.iter().map(|(_, symbol)| class(symbol)).min();
-    found.retain(|(_, symbol)| Some(class(symbol)) == first_class);
+    let first_class = found.iter().map(class).min();
+    let in_sql = found.iter().filter(|one| class(one) == 1).copied();
+    let in_sql: Vec<(&Scan, &Symbol)> = in_sql.filter(|_| first_class == Some(0)).collect();
+    found.retain(|one| Some(class(one)) == first_class);
     let symbols: Vec<&Symbol> = found.iter().map(|(_, symbol)| *symbol).collect();
     let selected = without_secondary(&symbols);
     let is_selected = |symbol: &Symbol| selected.iter().any(|one| std::ptr::eq(*one, symbol));
@@ -520,7 +521,9 @@ fn select(
     let declarations = others.iter().filter(|(other, declared)| {
         is_same_file(other) && declared.is_declaration && declared.name == symbol.name
     });
-    let elsewhere = others.iter().filter(|(other, _)| !is_same_file(other));
+    let is_elsewhere =
+        |(other, _): &&(&Scan, &Symbol)| scan.language == Language::Sql || !is_same_file(other);
+    let elsewhere = others.iter().filter(is_elsewhere).chain(&in_sql);
     Ok(Pick {
         path: scan.path.clone(),
         language: scan.language,

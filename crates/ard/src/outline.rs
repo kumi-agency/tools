@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fmt::Write;
 use std::ops::Range;
 use std::path::Path;
@@ -9,8 +10,9 @@ use crate::config::{Config, Overrides};
 use crate::errors::{Lines, list_lines};
 use crate::model::{Envelope, Error, ErrorCode};
 use crate::reader::{encoding_cell, header_path, line_range, plural, truncation_note};
-use crate::resume::{Resume, command_line, json_args, part_args};
+use crate::resume::{Resume, command_line, json_args, operand, part_args};
 use crate::syntax::{self, Kind, Structure, Symbol};
+use crate::table::Facts;
 
 const MAX_INDENT: usize = 20;
 const MAX_NAME: usize = 200;
@@ -28,6 +30,8 @@ pub struct OutlineData {
     pub more_unparsed: usize,
     pub total_lines: usize,
     pub total_symbols: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<Facts>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub before_headings: Option<Lines>,
     pub skipped_symbols: usize,
@@ -109,6 +113,10 @@ pub(crate) fn outline_within(
             more_unparsed: source.unparsed.more,
             total_lines: source.total_lines,
             total_symbols: total,
+            table: match &source.tree {
+                Structure::Table(facts, _) => Some((**facts).clone()),
+                _ => None,
+            },
             before_headings: before_headings(&source),
             skipped_symbols: skip,
             remaining_symbols: total - shown,
@@ -161,14 +169,20 @@ pub(crate) fn entries<'a>(
             Kind::Block => format!("{:indent$}block | ", ""),
             Kind::Section if on_their_own => format!("section {name} | "),
             Kind::Section => String::new(),
+            Kind::Column | Kind::Columns => format!("{name} | "),
             kind if kind.is_data() && !on_their_own => format!("{:indent$}", ""),
             Kind::Variable if symbol.signature == symbol.name => {
                 format!("{:indent$}variable ", "")
             }
-            kind if symbol.signature.is_empty() => format!("{} {name}", kind.name()),
+            kind if name.is_empty() => format!("{:indent$}{} | ", "", kind.name()),
+            kind if symbol.signature.is_empty() => format!("{:indent$}{} {name}", "", kind.name()),
             kind => format!("{:indent$}{} {name} | ", "", kind.name()),
         };
-        let prefix = format!("{}\t", line_range(symbol.start, symbol.end));
+        let place = match symbol.kind {
+            Kind::Column | Kind::Columns => symbol.signature_range.clone(),
+            _ => symbol.start..symbol.end,
+        };
+        let prefix = format!("{}\t", line_range(place.start, place.end));
         let whole = label.clone() + &symbol.signature;
         let shown = budget.admit(prefix.len(), &whole)?;
         let signature = shown.text.get(label.len()..).unwrap_or_default();
@@ -182,7 +196,7 @@ pub(crate) fn entries<'a>(
             truncated_chars: symbol.signature.chars().count() - signature.chars().count(),
             signature_lines: (shown.truncated_chars > 0
                 && !symbol.kind.is_value()
-                && symbol.kind != Kind::Section
+                && !matches!(symbol.kind, Kind::Section | Kind::Column | Kind::Columns)
                 && !symbol.kind.is_data())
             .then(|| lines_of(text, &symbol.signature_range)),
             line: format!("{prefix}{}", shown.to_string().trim_end()),
@@ -215,12 +229,19 @@ impl Listing {
         let data = &self.data;
         let total = data.total_symbols;
         let range = match data.symbols.len() {
+            count if count == total && data.table.is_some() => String::new(),
             0 => format!("no {}s", self.noun),
             count if count == total => plural(total, self.noun),
             count => {
                 let first = data.skipped_symbols + 1;
                 format!("{}s {first}-{} of {total}", self.noun, first + count - 1)
             }
+        };
+        let table = data.table.as_ref().map(Facts::described);
+        let range = match table {
+            Some(facts) if range.is_empty() => facts,
+            Some(facts) => format!("{facts} | {range}"),
+            None => range,
         };
         let before = match &data.before_headings {
             Some(lines) if data.skipped_symbols == 0 => {
@@ -274,6 +295,15 @@ impl Listing {
             && let Some(command) = command_line(&part_args(path, example))
         {
             let _ = writeln!(out, "read one: {command}");
+        }
+        if let Some(facts) = &self.data.table
+            && facts.rows > 0
+        {
+            let mut args = vec!["ard".into(), "symbol".into(), operand(path)];
+            args.extend(facts.example().iter().map(OsString::from));
+            if let Some(command) = command_line(&args) {
+                let _ = writeln!(out, "values of columns: {command}");
+            }
         }
         if !others.is_empty() {
             let (shown, more) = others.split_at(others.len().min(MAX_CUT_SHOWN));

@@ -11,6 +11,7 @@ const UNWRITTEN: &str = "Companion";
 #[derive(Debug, Clone)]
 pub struct Words {
     words: Vec<Regex>,
+    in_any_case: Vec<Regex>,
     is_ascii: bool,
 }
 
@@ -18,16 +19,24 @@ impl Words {
     pub fn of(name: &str) -> Self {
         let words = name.split(|c: char| !is_word_char(c));
         let words = words.filter(|word| !word.is_empty() && *word != UNWRITTEN);
-        let finder = |word| Regex::new(&regex::escape(word)).expect("plain text is a pattern");
+        let finder = |flags: &str, word: &str| {
+            let pattern = format!("{flags}{}", regex::escape(word));
+            Regex::new(&pattern).expect("plain text is a pattern")
+        };
         Self {
-            words: words.map(finder).collect(),
+            in_any_case: words.clone().map(|word| finder("(?i)", word)).collect(),
+            words: words.map(|word| finder("", word)).collect(),
             is_ascii: name.is_ascii(),
         }
     }
 
-    fn are_in(&self, bytes: &[u8], is_use: IsUse) -> bool {
+    fn are_in(&self, bytes: &[u8], is_use: IsUse, language: Language) -> bool {
         let last = self.words.len().saturating_sub(1);
-        self.words.iter().enumerate().all(|(index, word)| {
+        let words = match language {
+            Language::Sql => &self.in_any_case,
+            _ => &self.words,
+        };
+        words.iter().enumerate().all(|(index, word)| {
             let is_apart = |found: regex::bytes::Match| {
                 let before = bytes[..found.start()].last();
                 let after = bytes.get(found.end());
@@ -67,7 +76,9 @@ pub struct Held {
 pub fn search(names: &[Words], bytes: &[u8], language: Language) -> Option<Held> {
     let encoding = encoding::sniff_bytes(bytes)?;
     let find = |bytes: &[u8], is_use: IsUse| -> Vec<bool> {
-        let held = names.iter().map(|words| words.are_in(bytes, is_use));
+        let held = names
+            .iter()
+            .map(|words| words.are_in(bytes, is_use, language));
         held.collect()
     };
     let is_readable = encoding.is_utf8()

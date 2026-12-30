@@ -34,6 +34,8 @@ pub mod session;
 mod shell;
 pub mod shim;
 pub mod similar;
+mod sql;
 pub mod swift;
 pub mod symbol;
 pub mod syntax;
+pub mod table;

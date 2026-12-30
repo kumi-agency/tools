@@ -9,6 +9,10 @@ ard symbol src/a.rs Reader::close   # a member of a type; Reader.close works, to
 ard symbol src/a.rs open_file -N    # only the code, without line numbers
 ard symbol README.md Installing     # a section of a document
 ard symbol ci.yml 'jobs.test.steps[1]'   # a part of a file with data
+ard symbol schema.sql users         # a table, a view or a function in SQL
+ard symbol data.csv name price      # these columns of all rows
+ard symbol data.csv kind=new name   # the names in the rows whose kind is new
+ard symbol data.csv:57              # the row in line 57, as 'column: value'
 ard symbol HEAD~3:src/a.rs open_file     # as it was three commits ago
 ard symbol src/a.rs:41 src/b.rs:9:5      # the functions around these lines
 ard symbol tests/a.py::test_x            # a test as pytest names it
@@ -37,13 +41,30 @@ same, put `.` before the names.
   `Setup::Linux` is the one below `Setup`. Case and markup such as backticks do not matter.
   The title of the document is not part of the names below it. In a directory, NAME has to be
   the whole heading, and symbols in code come first.
-- In a JSON, YAML or TOML file, NAME is a key or a path such as `jobs.test.steps[2]`, or
+- In SQL, `ard symbol users` finds `CREATE TABLE app."Users"` as well: case does not matter, and neither do
+  quotes. `see also:` gives the `ALTER TABLE` and the rows of that table, also in other files. If code has the
+  name, too, the code is printed, and `see also:` gives the place in SQL.
+- In a JSON, YAML, TOML, `.ini`, `.properties` or `.env` file, NAME is a key or a path such as `jobs.test.steps[2]`, or
   its end. A whole path wins over the end of a longer one. Items are numbered from 0, and go
   by their name, title or id as well, as in `ard symbol Cargo.lock serde.version`. A key with
   slashes goes by its end, too: `ard symbol package-lock.json lodash`. Paths of `jq` and
   JSONPath work: `.jobs.test`, `$.jobs.test`, `.scripts["build:prod"]`. In YAML with several
   documents and in JSON Lines, `[1]::spec` is in the second one. Directories are not searched
   for keys.
+
+## Columns and rows
+
+In a CSV or TSV file, the names are columns and conditions, in any order:
+
+- `ard symbol data.csv name price`: the columns side by side, a tab between the values, after the number of
+  the line that the row starts in. `next:` goes on with `--skip`.
+- `kind=new` takes the rows with exactly this value, or an empty one for `kind=`. Conditions on several columns
+  all have to hold; of `id=1 id=2`, one is enough. `[0]` is the first row.
+- Without a column, all of them are printed, and a single row as one line for each column.
+- `c3` is the third column. The case of a name does not matter.
+- Line breaks and tabs in a value are printed as `\n` and `\t`. In a row over the line limit, long
+  values are cut in the middle, and the last line gives the command for the first such row.
+- For anything more, such as sums, sorting or joins, use a script, sqlite3 or DuckDB.
 
 ## Lines
 
@@ -72,7 +93,8 @@ file and one of over 10 MB is an error with exit code 2.
 - `partial: could not parse line 7` means that symbols can be missing or incomplete around it.
 - `see also:` tells which other files declare the symbol or add to it, such as a header in
   C or an extension in Swift.
-- With `--json`, `data` has the fields of `ard read` and `symbol` with `kind`, `name`, `start`
+- With `--json`, columns and rows of a table are in `columns` and `rows`, each with `line`, `end` and `values`,
+  next to `total_rows`, `skipped_rows` and `remaining_rows`. Otherwise, `data` has the fields of `ard read` and `symbol` with `kind`, `name`, `start`
   and `end`. Several names or lines give the list `symbols`. With exit code 3, the choices are
   in `candidates`; similar names are in `suggestions` for a file, in `similar` for a directory.
 

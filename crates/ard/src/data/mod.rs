@@ -1,4 +1,5 @@
 mod flow;
+mod ini;
 mod json;
 mod parts;
 mod toml;
@@ -37,6 +38,7 @@ pub fn parse(text: &str, language: Language) -> Tree {
     match language {
         Language::Yaml => yaml::parse(text),
         Language::Toml => toml::parse(text),
+        Language::Ini => ini::parse(text),
         _ => json::parse(text),
     }
 }

@@ -12,6 +12,7 @@ use crate::resume::command_line;
 use crate::search::{Around, around};
 use crate::symbol::{Pick, Position};
 use crate::syntax::{self, Outline};
+use crate::table::select;
 
 const CONTEXT: usize = 20;
 
@@ -125,7 +126,16 @@ fn pick(source: &Outline, place: &Line) -> Result<Pick, Error> {
             "no line {line} in '{shown}', which has {count}"
         )));
     }
-    let Some(found) = around(&source.symbols, line) else {
+    if source.language.is_table()
+        && let Some(lines) = select::row_at(&source.text, source.language, line)
+    {
+        return Ok(Pick::of_row(&place.path, source.language, lines));
+    }
+    let symbols = match source.language.is_table() {
+        true => &[],
+        false => &source.symbols[..],
+    };
+    let Some(found) = around(symbols, line) else {
         let Lines { start, end } = place.window(source.total_lines);
         let near = Place {
             path: place.path.clone(),

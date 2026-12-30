@@ -16,6 +16,7 @@ use ard::elsewhere;
 use ard::feeder::{self, Source};
 use ard::files::Filter;
 use ard::history::{blame, log, version};
+use ard::language::Language;
 use ard::lookup::{self, Answers, Request, lines, of_tests};
 use ard::model::{Envelope, Error, ErrorCode, ExitCode};
 use ard::names::{self, Bound};
@@ -28,6 +29,7 @@ use ard::search::{self, Globs, Listing, Query};
 use ard::shim::{self, install};
 use ard::similar;
 use ard::symbol::{self, NotFound};
+use ard::table::select;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
 
@@ -87,7 +89,7 @@ enum Command {
     Read(ReadArgs),
 
     #[command(
-        about = "List the symbols of source files, the parts of Markdown, JSON, YAML and TOML, or the files of directories"
+        about = "List the symbols of source files and SQL, the columns of CSV files, the parts of Markdown, JSON, YAML, TOML and settings, or the files of directories"
     )]
     Outline {
         #[arg(help = "Source files or directories [default: the current directory]")]
@@ -127,7 +129,9 @@ enum Command {
         #[arg(short = 'N', long = "no-line-number")]
         no_line_numbers: bool,
 
-        #[arg(help = "Pass over the first N of the symbols that have the name in a directory")]
+        #[arg(
+            help = "Pass over the first N of the symbols that have the name in a directory, or of the rows of a CSV file"
+        )]
         #[arg(long, value_name = "N", default_value_t = 0, hide_default_value = true)]
         skip: usize,
 
@@ -1032,6 +1036,11 @@ fn run(cli: &Cli, name: Option<&'static str>) -> Result<Output, Failure> {
         };
         let config = cli.config().map_err(|error| Failure::new(name, error))?;
         let request = request.with_directory_last(&config);
+        if let Some(file) = request.file()
+            && Language::of(file).is_some_and(Language::is_table)
+        {
+            return print_rows(cli, file, &request, &config).map(Output::from);
+        }
         return match (request.file(), &request.names[..]) {
             (Some(file), [symbol]) => print_symbol(cli, file, symbol, *line).map(Output::from),
             _ => print_symbols(cli, &request),
@@ -1257,6 +1266,39 @@ fn print_symbol(
         Ok(extract) if cli.json => Ok(json_line(&extract.to_envelope(file, &limits))),
         Ok(extract) => Ok(extract.to_text(file, &limits).into()),
         Err(not_found) => Err(with_choices(cli, "symbol", not_found, name)),
+    }
+}
+
+fn print_rows(
+    cli: &Cli,
+    file: &Path,
+    request: &Request,
+    config: &Config,
+) -> Result<Vec<u8>, Failure> {
+    let limits = cli.limits();
+    let wanted = select::Request {
+        path: file,
+        names: &request.names,
+        line: request.line,
+        skip: request.skip,
+    };
+    match select::select(&wanted, config) {
+        Ok(select::Answer::Row(extract)) if cli.json => {
+            Ok(json_line(&extract.to_envelope(file, &limits)))
+        }
+        Ok(select::Answer::Row(extract)) => Ok(extract.to_text(file, &limits).into()),
+        Ok(select::Answer::Rows(rows)) if cli.json => Ok(json_line(&rows.to_envelope(&limits))),
+        Ok(select::Answer::Rows(rows)) => Ok(rows.to_text(&limits).into()),
+        Err(select::NotFound { error, missing }) => {
+            let report = missing.map(|missing| match cli.json {
+                true => Envelope::failure_with("symbol", error.clone(), missing).to_json() + "\n",
+                false => format!("error: {error}\n{}", missing.to_text()),
+            });
+            Err(Failure {
+                report,
+                ..Failure::new(Some("symbol"), error)
+            })
+        }
     }
 }
 

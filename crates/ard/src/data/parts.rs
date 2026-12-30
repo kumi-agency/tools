@@ -101,6 +101,7 @@ impl Parts {
         }
         Some(match self.language {
             Language::Toml => super::toml::plain_name(key),
+            Language::Ini => key.replace("\\:", ":").replace("\\=", "="),
             _ => plain_key(key),
         })
     }
@@ -192,7 +193,7 @@ impl Parts {
                 together.push(index);
                 continue;
             }
-            symbols.extend(self.joint(&together, text));
+            symbols.extend(self.joints(&together, text));
             together.clear();
             let mut around = vec![index];
             for inner in index..self.node(index).next {
@@ -211,7 +212,7 @@ impl Parts {
                 }
             }
         }
-        symbols.extend(self.joint(&together, text));
+        symbols.extend(self.joints(&together, text));
         symbols
     }
 
@@ -315,6 +316,25 @@ impl Parts {
         }
     }
 
+    fn joints(&self, together: &[usize], text: &str) -> Vec<Symbol> {
+        if self.language != Language::Ini {
+            return self.joint(together, text).into_iter().collect();
+        }
+        let mut symbols = Vec::new();
+        let mut rest = together;
+        while !rest.is_empty() {
+            let mut chars = 0;
+            let fitting = rest.iter().take_while(|index| {
+                chars += shown(&self.step(**index, text)).chars().count() + 2;
+                chars <= MAX_NAMES
+            });
+            let (one, others) = rest.split_at(fitting.count().max(1));
+            symbols.extend(self.joint(one, text));
+            rest = others;
+        }
+        symbols
+    }
+
     fn joint(&self, together: &[usize], text: &str) -> Option<Symbol> {
         let (first, last) = (*together.first()?, *together.last()?);
         let range = self.node(first).range.start..self.node(last).range.end;
@@ -404,6 +424,7 @@ impl Parts {
             let above = text[start_of(*line)..start_of(*line + 1)].strip_prefix(indent);
             above.is_some_and(|above| match self.language {
                 Language::Json => above.starts_with("//"),
+                Language::Ini => above.starts_with(['#', ';', '!']),
                 _ => above.starts_with('#') && !above.starts_with("#!"),
             })
         };

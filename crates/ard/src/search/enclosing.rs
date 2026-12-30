@@ -3,8 +3,11 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::blocks::LONG;
+use crate::content::Content;
+use crate::errors::Lines;
 use crate::language::Language;
 use crate::syntax::{self, Kind, Symbol};
+use crate::table::select;
 
 type Context = (usize, usize);
 
@@ -49,6 +52,19 @@ pub struct Source {
 
 impl Source {
     pub fn new(path: &Path, matches: &[usize], context: Context) -> Option<Self> {
+        if Language::of(path).is_some_and(Language::is_table) {
+            let source = syntax::read_text(path, &mut Content::open(path).ok()?).ok()?;
+            let rows = select::rows_of(&source.text, source.language, matches);
+            let parts = rows.into_iter().map(|Lines { start, end }| Part {
+                start,
+                end,
+                symbol: None,
+            });
+            return Some(Self {
+                parts: parts.collect(),
+                text: source.text,
+            });
+        }
         Language::with_symbols(path).ok()?;
         let outline = syntax::parse(path).ok()?;
         let parts = matches
@@ -107,7 +123,7 @@ fn part_of(symbols: &[Symbol], n: usize, context: Context, last: usize) -> Part 
     };
     match around(symbols, n) {
         None => Part::window(n, context, last),
-        Some(Around::Whole(symbol)) if symbol.kind != Kind::Section => part(symbol, symbol),
+        Some(Around::Whole(symbol)) if !symbol.kind.is_run() => part(symbol, symbol),
         Some(Around::Block { block, of }) => part(block, of),
         Some(Around::Whole(symbol) | Around::Long(symbol)) => Part {
             symbol: Some(owner(symbol)),

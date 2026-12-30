@@ -17,6 +17,7 @@ use crate::reader::{line_range, plural, push_end_of_code, truncation_note};
 use crate::resume::{command_line, json_args, operand, outline_args};
 use crate::similar;
 use crate::syntax::{self, Kind, Outline, Structure, Symbol};
+use crate::table::select;
 
 const MAX_SUGGESTIONS: usize = 5;
 const MAX_HEADER_NAME: usize = 120;
@@ -254,6 +255,16 @@ pub(crate) fn pick(
     let declarations = matches.iter().filter(|other| {
         other.is_declaration && other.name == first.name && other.start != first.start
     });
+    let others = matches.iter().filter(|other| {
+        source.language == Language::Sql
+            && line.is_none()
+            && !selected.iter().any(|one| std::ptr::eq(*one, **other))
+    });
+    let elsewhere = others.map(|other| Elsewhere {
+        path: path.to_string_lossy().into_owned(),
+        symbol: Position::of(other),
+    });
+    let elsewhere = elsewhere.collect();
     let mut position = Position::of(first);
     if parts.is_some() {
         position.columns = Columns::of(&first.signature_range, &source.text, config);
@@ -273,7 +284,7 @@ pub(crate) fn pick(
             .collect(),
         symbol: position,
         part: None,
-        elsewhere: Vec::new(),
+        elsewhere,
     })
 }
 
@@ -290,6 +301,24 @@ impl Position {
 }
 
 impl Pick {
+    pub(crate) fn of_row(path: &Path, language: Language, lines: Lines) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            language,
+            unparsed: Unparsed::default(),
+            symbol: Position {
+                kind: Kind::Row,
+                name: String::new(),
+                start: lines.start,
+                end: lines.end,
+                columns: None,
+            },
+            part: None,
+            declarations: Vec::new(),
+            elsewhere: Vec::new(),
+        }
+    }
+
     pub(crate) fn span(&self) -> Span {
         let whole = Lines {
             start: self.symbol.start,
@@ -314,6 +343,13 @@ impl Pick {
         config: &Config,
     ) -> Result<(Extract, Budget), Error> {
         let (reading, budget) = match self.symbol.columns {
+            _ if self.symbol.kind == Kind::Row => {
+                let lines = Lines {
+                    start: self.symbol.start,
+                    end: self.symbol.end,
+                };
+                select::read_row(&self.path, content, lines, budget, config)?
+            }
             Some(Columns { start, end }) => reader::read_columns(
                 &self.path,
                 content,
@@ -358,6 +394,7 @@ pub fn find<'a>(symbols: &'a [Symbol], query: &Name, line: Option<usize>) -> Fou
 pub struct Name {
     text: String,
     is_absolute: bool,
+    ignores_case: bool,
     titles: Option<[String; 2]>,
 }
 
@@ -375,6 +412,7 @@ impl Name {
         }
         Self {
             text: text.trim_start_matches('.').to_owned(),
+            ignores_case: language == Language::Sql,
             is_absolute: is_absolute && (titles.is_none() || name.trim().starts_with("::")),
             titles,
         }
@@ -391,7 +429,15 @@ impl Name {
 
     fn rank(&self, name: &str) -> Option<usize> {
         let Some(titles) = &self.titles else {
-            return self.ends(name).then_some(0);
+            let ignoring_case = || {
+                let lower = Self {
+                    text: self.text.to_lowercase(),
+                    titles: None,
+                    ..*self
+                };
+                (self.ignores_case && lower.ends(&name.to_lowercase())).then_some(1)
+            };
+            return self.ends(name).then_some(0).or_else(ignoring_case);
         };
         let ranks = titles.iter().filter(|title| !title.is_empty());
         let ranks = ranks.filter_map(|title| {
@@ -478,7 +524,12 @@ fn innermost<'a>(matches: &[&'a Symbol], line: usize) -> Vec<&'a Symbol> {
 }
 
 pub(crate) fn without_secondary<'a>(matches: &[&'a Symbol]) -> Vec<&'a Symbol> {
-    let is_addition = |symbol: &Symbol| matches!(symbol.kind, Kind::Impl | Kind::Extension);
+    let is_addition = |symbol: &Symbol| {
+        matches!(
+            symbol.kind,
+            Kind::Alter | Kind::Extension | Kind::Impl | Kind::Rows
+        )
+    };
     let is_secondary = |symbol: &Symbol| {
         let owner = symbol.name.rsplit_once("::");
         matches.iter().any(|other| {
@@ -532,7 +583,10 @@ impl Extract {
 
     fn header(&self) -> String {
         let (symbol, data) = (&self.pick.symbol, &self.reading.data);
-        let name = elide_middle(&symbol.name, MAX_HEADER_NAME);
+        let name = match elide_middle(&symbol.name, MAX_HEADER_NAME) {
+            name if name.is_empty() => String::new(),
+            name => format!(" {name}"),
+        };
         let of = if symbol.start < data.start || data.end < symbol.end {
             format!(" of {}-{}", symbol.start, symbol.end)
         } else {
@@ -542,7 +596,7 @@ impl Extract {
             format!(", columns {}", line_range(columns.start, columns.end))
         });
         format!(
-            "{}:{}{of} | {} {name}{}{}{}\n",
+            "{}:{}{of} | {}{name}{}{}{}\n",
             header_path(&data.path),
             line_range(data.start, data.end) + &columns,
             symbol.kind.name(),
