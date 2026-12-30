@@ -24,7 +24,8 @@ pub mod outline;
 pub mod outlines;
 pub mod overview;
 pub mod places;
-mod private;
+#[doc(hidden)]
+pub mod private;
 pub mod query;
 pub mod reader;
 pub mod resume;

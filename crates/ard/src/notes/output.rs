@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use super::compare::{closest, compare};
 use super::snapshot::{Source, State, Target};
-use super::{Checked, Query, place};
+use super::{Action, Checked, Query, place};
 use crate::budget::Budget;
 use crate::config::{Config, Overrides};
 use crate::diff::lines::{self, Hunk};
@@ -134,7 +134,7 @@ impl Checked {
     }
 
     fn show_args(&self, root: Option<&Path>) -> Vec<OsString> {
-        let mut args: Vec<OsString> = ["ard", "note", "show"].map(OsString::from).into();
+        let mut args = Action::Show.args();
         args.push(self.note.id.as_str().into());
         push_root(&mut args, root);
         args
@@ -181,6 +181,10 @@ pub struct AddedData {
 }
 
 impl Added {
+    pub fn data(&self) -> Vec<NoteData> {
+        self.notes.iter().map(NoteData::from).collect()
+    }
+
     pub fn to_text(&self) -> String {
         let lines = self.notes.iter().map(|one| {
             let note = match one.note.snapshot.original {
@@ -199,7 +203,7 @@ impl Added {
             AddedData {
                 session: self.session.id.clone(),
                 session_source: self.session.source,
-                notes: self.notes.iter().map(NoteData::from).collect(),
+                notes: self.data(),
             },
         )
     }
@@ -320,7 +324,7 @@ impl List {
     }
 
     fn args(&self, skip: usize, limits: &Overrides) -> Vec<OsString> {
-        let mut args: Vec<OsString> = ["ard", "note", "list"].map(OsString::from).into();
+        let mut args = Action::List.args();
         args.extend(self.query.paths.iter().map(|path| operand(path)));
         for session in &self.query.sessions {
             args.extend(["--session".into(), session.into()]);
@@ -424,7 +428,7 @@ impl List {
             notes: shown.map(NoteData::from).collect(),
             counts: self.counts,
         };
-        let envelope = Envelope::success("note", data).incomplete(error);
+        let envelope = Envelope::success(Action::List.name(), data).incomplete(error);
         match next {
             Some(args) => envelope.truncated(json_args(&args)),
             None => envelope,
@@ -631,7 +635,7 @@ impl Comparison {
             diff: self.diff,
             diff_note: self.note,
         };
-        let envelope = Envelope::success("note", data);
+        let envelope = Envelope::success(Action::Show.name(), data);
         match next.filter(|_| is_truncated) {
             Some(args) => envelope.truncated(json_args(&args)),
             None => envelope,

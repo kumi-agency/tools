@@ -1,5 +1,5 @@
 use std::env;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
@@ -35,7 +35,7 @@ pub(crate) fn called_in() -> PathBuf {
 pub(crate) fn command(args: &[OsString]) -> Vec<OsString> {
     let options = OPTIONS.lock().unwrap_or_else(PoisonError::into_inner);
     match args {
-        [program, rest @ ..] if program == OsStr::new("ard") => {
+        [program, rest @ ..] if ["ard", "aho"].iter().any(|name| program == name) => {
             [std::slice::from_ref(program), &options[..], rest].concat()
         }
         _ => args.to_vec(),

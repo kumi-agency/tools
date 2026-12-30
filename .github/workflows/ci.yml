@@ -108,7 +108,7 @@ jobs:
       - if: ${{ !cancelled() && matrix.tests }}
         run: ci/test.sh test "$TOOL"
       - if: matrix.tests
-        run: cargo clean --locked --target "$TARGET" -p ard -p aed -p ash -p arc || true
+        run: cargo clean --locked --target "$TARGET" -p ard -p aed -p ash -p arc -p aho || true
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.tool }}-${{ matrix.target }}
@@ -187,7 +187,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - if: matrix.tests
-        run: cargo clean --locked --target "$TARGET" -p ard -p aed -p ash -p arc || true
+        run: cargo clean --locked --target "$TARGET" -p ard -p aed -p ash -p arc -p aho || true
 
   windows:
     needs: [plan, test]
@@ -269,6 +269,16 @@ jobs:
         with:
           name: ash-aarch64-apple-darwin
           path: dist/ash-*
+      - id: aho
+        if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'aho') }}
+        run: |
+          ci/test.sh test aho
+          ci/test.sh package aho
+      - if: ${{ !cancelled() && steps.aho.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: aho-aarch64-apple-darwin
+          path: dist/aho-*
       - id: arc
         if: ${{ !cancelled() && contains(fromJSON(env.TOOLS), 'arc') }}
         run: |

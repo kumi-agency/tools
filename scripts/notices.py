@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOOLS = ("aed", "arc", "ard", "ash")
+TOOLS = ("aed", "aho", "arc", "ard", "ash")
 TARGETS = (
     "aarch64-apple-darwin",
     "aarch64-unknown-linux-musl",

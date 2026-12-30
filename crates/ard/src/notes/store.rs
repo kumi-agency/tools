@@ -1,4 +1,3 @@
-use std::env;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io;
@@ -7,7 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use super::Note;
 use crate::model::{Error, ErrorCode};
-use crate::private::{check_owner, create_folder, hide_folder, open, replace};
+use crate::private::{check_owner, create_folder, hide_folder, open, replace, state_folder};
 
 const SWEEP_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 const NEXT: &str = "next";
@@ -36,7 +35,7 @@ pub struct Locked<'a> {
 
 impl Store {
     pub fn open() -> Result<Self, Error> {
-        let state = state_folder(|name| env::var_os(name).map(PathBuf::from))?;
+        let state = state_folder("ard")?;
         Ok(Self {
             folder: state.join("notes"),
             state,
@@ -221,53 +220,4 @@ fn read_note(path: &Path) -> Result<Option<Note>, String> {
     };
     let note = serde_json::from_slice(&bytes);
     note.map(Some).map_err(|error| failed(&error))
-}
-
-fn state_folder(variable: impl Fn(&str) -> Option<PathBuf>) -> Result<PathBuf, Error> {
-    let variable = |name| variable(name).filter(|path: &PathBuf| !path.as_os_str().is_empty());
-    if let Some(folder) = variable("ARD_STATE_DIR") {
-        return match folder.is_absolute() {
-            true => Ok(folder),
-            false => Err(Error::new(
-                ErrorCode::Usage,
-                "ARD_STATE_DIR has to be a whole path",
-            )),
-        };
-    }
-    let given = |name| variable(name).filter(|path| path.is_absolute());
-    let folder = match cfg!(windows) {
-        true => given("LOCALAPPDATA"),
-        false => given("XDG_STATE_HOME").or_else(|| Some(given("HOME")?.join(".local/state"))),
-    };
-    folder.map(|folder| folder.join("ard")).ok_or_else(|| {
-        let message = "there is no HOME, where notes are kept; set ARD_STATE_DIR to a folder";
-        Error::new(ErrorCode::Io, message)
-    })
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn notes_are_in_the_folder_for_state() {
-        let of = |vars: &[(&str, &str)]| {
-            let found = state_folder(|name| {
-                let found = vars.iter().find(|(key, _)| *key == name);
-                found.map(|(_, value)| value.into())
-            });
-            found.map(|path| path.to_str().unwrap().to_owned())
-        };
-        let home = ("HOME", "/h");
-        let xdg = ("XDG_STATE_HOME", "/x");
-        assert_eq!(of(&[home]).unwrap(), "/h/.local/state/ard");
-        assert_eq!(of(&[home, xdg]).unwrap(), "/x/ard");
-        assert_eq!(
-            of(&[home, ("XDG_STATE_HOME", "x")]).unwrap(),
-            "/h/.local/state/ard"
-        );
-        assert_eq!(of(&[home, xdg, ("ARD_STATE_DIR", "/own")]).unwrap(), "/own");
-        assert!(of(&[home, ("ARD_STATE_DIR", "own")]).is_err());
-        assert!(of(&[]).is_err());
-    }
 }

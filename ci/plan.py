@@ -11,6 +11,7 @@ USES = {
     "aed": ["aed", "ard"],
     "ash": ["ash", "ard", "aed"],
     "arc": ["arc", "ard", "ash"],
+    "aho": ["aho", "ard", "ash"],
 }
 SHARED = [
     ".cargo",

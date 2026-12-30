@@ -7,7 +7,7 @@ on:
     inputs:
       tool:
         type: choice
-        options: [ard, aed, ash, arc]
+        options: [ard, aed, ash, arc, aho]
       publish:
         description: Publish the version in Cargo.toml
         type: boolean

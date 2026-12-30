@@ -7,8 +7,10 @@ mod store;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -25,7 +27,7 @@ use crate::symbol::{NotFound, pick};
 use snapshot::{Found, Snapshot, Source, State, Target};
 use store::Store;
 
-pub use output::{Added, Comparison, List, Removed};
+pub use output::{Added, Comparison, List, NoteData, Removed};
 
 const MAX_TEXT: usize = 300;
 pub const MAX_INPUT: u64 = 10 * 1024 * 1024;
@@ -66,6 +68,46 @@ pub struct Item {
     pub replace: Option<String>,
 }
 
+static IN_AHO: AtomicBool = AtomicBool::new(false);
+
+pub fn speak_as_aho() {
+    IN_AHO.store(true, Ordering::Relaxed);
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Action {
+    Add,
+    List,
+    Show,
+}
+
+impl Action {
+    fn words(self) -> &'static [&'static str] {
+        match (IN_AHO.load(Ordering::Relaxed), self) {
+            (false, Self::Add) => &["ard", "note", "add"],
+            (false, Self::List) => &["ard", "note", "list"],
+            (false, Self::Show) => &["ard", "note", "show"],
+            (true, Self::Add) => &["aho", "add", "note"],
+            (true, Self::List) => &["aho", "notes"],
+            (true, Self::Show) => &["aho", "show"],
+        }
+    }
+
+    fn args(self) -> Vec<OsString> {
+        self.words().iter().map(OsString::from).collect()
+    }
+
+    fn name(self) -> &'static str {
+        self.words()[1]
+    }
+}
+
+impl fmt::Display for Action {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.words().join(" "))
+    }
+}
+
 fn usage(message: impl Into<String>) -> Error {
     Error::new(ErrorCode::Usage, message)
 }
@@ -79,10 +121,11 @@ impl Item {
             [path, text] => (Some(path), None, text),
             [path, symbol, text] => (Some(path), Some(symbol), text),
             _ => {
-                return Err(usage(
-                    "a note needs a place and one text in quotes, as in 'ard note add src/a.rs \
-                     open_file \"TEXT\"' or 'ard note add src/a.rs:40-80 \"TEXT\"'",
-                ));
+                return Err(usage(format!(
+                    "a note needs a place and one text in quotes, as in '{0} src/a.rs open_file \
+                     \"TEXT\"' or '{0} src/a.rs:40-80 \"TEXT\"'",
+                    Action::Add
+                )));
             }
         };
         Ok(Self {
@@ -284,7 +327,10 @@ fn own(store: &Store, id: &str, session: &str) -> Result<Note, Error> {
 
 fn existing(store: &Store, id: &str) -> Result<Note, Error> {
     store.find(id)?.ok_or_else(|| {
-        let message = format!("there is no note {id}; 'ard note list' shows those of this session");
+        let message = format!(
+            "there is no note {id}; '{}' shows those of this session",
+            Action::List
+        );
         Error::new(ErrorCode::NotFound, message)
     })
 }
@@ -294,9 +340,10 @@ fn same_place(old: &Note) -> Result<Snapshot, Error> {
     let Some(lines) = checked.found.now else {
         let reason = checked.found.reason.unwrap_or_default();
         return Err(usage(format!(
-            "it is not certain what {} is about now: {reason}; say it, as in 'ard note add \
-             --replace {0} FILE NAME TEXT'",
-            old.id
+            "it is not certain what {} is about now: {reason}; say it, as in '{1} --replace \
+             {0} FILE NAME TEXT'",
+            old.id,
+            Action::Add
         )));
     };
     let source = Source::read(&checked.root.join(&old.path))?;
@@ -325,8 +372,7 @@ fn new_place(
         (Some(name), None) => {
             let picked = pick(source.outline()?, &path, name, item.line, config);
             let picked = picked.map_err(|error| {
-                let command = ["ard", "note", "add"].map(OsString::from);
-                let command = [&command[..], &[operand(&path)]].concat();
+                let command = [Action::Add.args(), vec![operand(&path)]].concat();
                 let replace = item.replace.iter().flat_map(|id| ["--replace", id]);
                 let rest = [item.text.as_str()].into_iter().chain(replace);
                 error.of_command(&command).with_rest(rest)
