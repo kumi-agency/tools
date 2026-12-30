@@ -886,14 +886,7 @@ fn a_workspace_of_jj_is_left_alone() {
     project.repo.run("jj", &["commit", "-m", "Start"]);
     project.repo.run(
         "jj",
-        &[
-            "workspace",
-            "add",
-            "note",
-            other.to_str().unwrap(),
-            "-r",
-            "@",
-        ],
+        &["workspace", "add", other.to_str().unwrap(), "-r", "@"],
     );
     fs::create_dir_all(other.join("src/deep")).unwrap();
     let before = jj_state(&project.repo);

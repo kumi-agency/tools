@@ -18,15 +18,25 @@ struct Work {
     root: PathBuf,
 }
 
+impl Drop for Work {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+}
+
 impl Work {
     fn new(test: &str) -> Self {
-        let repo = Repo::git(&format!("handover_{test}/a"));
-        let root = real(repo.root.parent().unwrap());
-        let _ = fs::remove_dir_all(root.join("state"));
-        let _ = fs::remove_dir_all(root.join("tmp"));
-        for folder in ["b", "tmp"] {
+        let root = std::env::temp_dir().join(format!("aho-{test}-{}", std::process::id()));
+        for folder in ["a", "b", "tmp"] {
             fs::create_dir_all(root.join(folder)).unwrap();
         }
+        let root = real(&root);
+        let repo = Repo {
+            root: root.join("a"),
+        };
+        repo.run("git", &["init", "--quiet", "--initial-branch=main"]);
         repo.write("one.txt", "1\n");
         repo.write("two.txt", "1\n");
         repo.run("git", &["add", "--all"]);
