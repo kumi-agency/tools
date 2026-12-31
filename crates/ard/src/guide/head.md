@@ -5,7 +5,5 @@ description: {{what}}, for less text and fewer calls than the usual commands. Us
 
 # {{names}}
 
-Take them or your usual tools, whatever needs the fewest calls and the least text; a plain `cat` or `sed -i` is fine.
-Put into one call what belongs together.
-
-The rest is in `TOOL COMMAND --help`, as in `ard diff --help`. `TOOL --help` lists the commands.
+They are there next to your usual tools. Take whatever needs the fewest calls and the least text, and mix them:
+a plain `cat` or `sed -i` is fine where it is shorter.

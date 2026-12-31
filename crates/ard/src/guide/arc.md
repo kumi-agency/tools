@@ -1,5 +1,5 @@
 
-`arc` runs them on another machine, a node:
+`arc` does so on another machine, a node:
 
 ```sh
 arc push . NODE:DIR && arc run -n NODE -C DIR -- cargo test

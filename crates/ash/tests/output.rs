@@ -390,8 +390,7 @@ fn tests_that_have_passed_are_counted() {
     let file = workspace.put("log", log);
     let output = workspace.aid(&["print", &file, "1"]);
     assert!(!output.out.contains(" ... ok"), "{}", output.out);
-    let end = " right: 0\ntest result: FAILED. 20 passed; 20 failed; 0 ignored\n[ash] ";
-    assert!(output.out.contains(end), "{}", output.out);
+    assert!(output.out.contains(", 60 passed tests]"), "{}", output.out);
     let passed: String = (0..200)
         .map(|n| format!("test case_{n} ... ok\n"))
         .collect();
@@ -518,6 +517,45 @@ fn a_reason_stands_once_below_the_tests_that_have_it() {
 }
 
 #[test]
+fn every_failed_test_has_a_reason_if_the_first_lines_fit() {
+    let workspace = Workspace::new();
+    let count = 24;
+    let place = |n: usize| format!("tests/test_a.py:{}: AssertionError", n + 100);
+    let failure = |n: usize| {
+        format!(
+            "_________ test_{n} _________\n\n    def test_{n}():\n>       assert f({n}) == [\n            1,\n        ]\nE       \
+             assert 'got {n}' == 'want {n}'\nE         At index {n} diff: {}\nE         Left contains one more item: {}\n\n{}\n",
+            "a".repeat(150),
+            "b".repeat(150),
+            place(n)
+        )
+    };
+    let failures: String = (0..count).map(failure).collect();
+    let listed: String = (0..count)
+        .map(|n| format!("FAILED tests/test_a.py::test_{n} - assert 'got {n}'...\n"))
+        .collect();
+    let log = format!(
+        "=========== FAILURES ===========\n{failures}=========== short test summary info ===========\n{listed}{count} failed, 9 passed in 0.12s\n"
+    );
+    let file = workspace.put("log", &log);
+    let out = workspace.aid(&["print", &file, "1"]).out;
+    for n in 0..count {
+        let start = format!("E       assert 'got {n}' == 'want {n}'\n");
+        let test = format!(": tests/test_a.py::test_{n}\n");
+        assert_eq!(out.matches(&test).count(), 1, "{out}");
+        assert_eq!(out.matches(&start).count(), 1, "{n}: {out}");
+        assert!(out.contains(&place(n)), "{n}: {out}");
+    }
+    let more = out.matches("At index").count();
+    assert!((2..count).contains(&more), "{out}");
+    assert!(out.contains("in the log; long reasons are cut]\n"), "{out}");
+    assert!(
+        !out.contains("all shown") && !out.contains("no reason is shown"),
+        "{out}"
+    );
+}
+
+#[test]
 fn the_last_line_leads_to_an_error_that_is_not_shown() {
     let workspace = Workspace::new();
     let (log, _) = pytest_failures(0);
@@ -598,6 +636,22 @@ fn a_success_of_tests_is_its_count_and_its_warnings() {
     let with = shown(&format!("{head}{tests}{printed}\n{end}done\n"));
     assert!(
         with.starts_with(&format!("{printed}\n{end}done\n")),
+        "{with}"
+    );
+    let progress: String = (0..90)
+        .map(|n| format!("[{n}/90] make part_{n}\n"))
+        .collect();
+    let steps: String = ["one", "two", "three", "four", "five", "six"]
+        .map(|step| format!("step {step}\n"))
+        .concat();
+    let with = shown(&format!("{progress}{steps}{head}{tests}\n{end}done\n"));
+    assert!(
+        !with.contains("make part_") && !with.contains("step three"),
+        "{with}"
+    );
+    assert!(with.contains("step four\nstep five\nstep six\n"), "{with}");
+    assert!(
+        with.contains(&format!("{end}done\n[ash] Full log: ")),
         "{with}"
     );
     let build = "   Compiling a v0.1.0\n    Finished in 1s\n".repeat(60);

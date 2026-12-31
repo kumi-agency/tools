@@ -232,7 +232,7 @@ fn the_same_command_twice_is_mentioned() {
     let workspace = Workspace::new();
     let run = || {
         workspace
-            .run(&["run", "--detach-after", "50ms", "aid sleep 2000"])
+            .run(&["run", "--detach-after", "50ms", "aid sleep 20000"])
             .out
     };
     let name = after(&run(), "-> job: ").to_owned();

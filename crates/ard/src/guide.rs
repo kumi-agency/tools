@@ -104,7 +104,7 @@ mod tests {
         assert!(all.starts_with("---\nname: agent-tools\ndescription: ard reads "));
         assert!(all.contains("\n---\n\n# ard, aed, ash and arc\n"), "{all}");
         assert!(
-            all.ends_with("do not start it again.\n") && !all.contains("{{"),
+            all.ends_with("lists the commands.\n") && !all.contains("{{"),
             "{all}"
         );
         assert!(all.chars().count() <= 2733, "{}", all.chars().count());

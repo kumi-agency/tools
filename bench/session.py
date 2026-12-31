@@ -3,7 +3,7 @@ import re
 import shutil
 import subprocess
 
-from tasks import broken, repository, same, seed, shell
+from tasks import broken, do, repository, seed, shell
 
 FIRST_PART = 4
 CHECK = """\
@@ -270,8 +270,9 @@ def check(target, node):
     at = json.loads(state(target).read_text())["at"]
     if at != len(STEPS):
         wrong.append(f"stopped at step {at}")
-    old = subprocess.check_output(["git", "ls-files", "tests"], cwd=click, text=True).split()
-    wrong += same(click, *old)
+    for line in do("git diff --numstat HEAD -- tests", click).splitlines():
+        _, removed, name = line.split("\t")
+        wrong += [f"changed {name}"] if removed != "0" else []
     hidden = target / "hidden"
     hidden.mkdir(exist_ok=True)
     (hidden / "test_hidden.py").write_text(HIDDEN)

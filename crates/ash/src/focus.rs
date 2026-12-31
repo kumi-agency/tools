@@ -17,6 +17,8 @@ const LAST_LINES: usize = 10;
 const LINES_BEFORE: usize = 5;
 const LINES_AFTER: usize = 40;
 const MANY: usize = 4;
+const OWN_LINES: usize = 5;
+const PROGRESS: usize = 10;
 const AFTER: usize = 12;
 const AFTER_IN_RECORDS: usize = 2;
 const AFTER_AT_SAME_LEVEL: usize = 5;
@@ -122,7 +124,16 @@ impl Whole {
                 self.told[row.first..=row.last].fill(true);
             }
         }
-        for row in others.into_iter().rev().take(SUCCESS_LINES) {
+        let shape = |row: &Row| -> String {
+            let text = row.text.chars();
+            text.filter(|c| !c.is_ascii_digit()).collect()
+        };
+        let mut shapes: HashMap<String, usize> = HashMap::new();
+        for row in &others {
+            *shapes.entry(shape(row)).or_default() += 1;
+        }
+        let is_own = |row: &Row| !row.text.trim().is_empty() && shapes[&shape(row)] < PROGRESS;
+        for row in others.into_iter().filter(is_own).rev().take(OWN_LINES) {
             if cost(&row) > left {
                 break;
             }
@@ -186,8 +197,8 @@ impl Whole {
             return usual;
         };
         let most = grouped.said;
-        let is_known = |test: &Failed| matches!(test.runner, Runner::Pytest | Runner::Cargo);
-        let is_usual = failed.len() < MANY || !failed.iter().all(is_known);
+        let is_of_pytest = |test: &Failed| test.runner == Runner::Pytest;
+        let is_usual = failed.len() < MANY || !failed.iter().all(is_of_pytest);
         if most < said || most == said && is_usual {
             return usual;
         }
@@ -284,6 +295,7 @@ impl Whole {
             let chars = length(&body.text);
             if chars <= left {
                 body.text = grouped.text + &body.text;
+                body.error_lines_shown = body.error_lines_shown.saturating_sub(grouped.cut);
                 body.failed_tests = failed;
                 return Some(body);
             }

@@ -302,13 +302,14 @@ fn two_repositories(workspace: &Workspace) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    file("app/a.py", &a.replace("'old'", "'old text'"));
     file(
-        "app/b.py",
-        "a line\n\n\ndef test_x():\n    assert old_name()\n",
+        "app/a.py",
+        &a.replace("'old'", "'old text'").replace("old_name", "name"),
     );
-    file("app/src/c.py", "from a import old_name\n");
+    file("app/b.py", "a line\n\n\ndef test_x():\n    assert name()\n");
+    file("app/src/a.py", &a);
     file("lib/a.py", &a);
+    file("lib/src/d.py", "old_name = 1\n");
     for name in ["app", "lib"] {
         for args in ["init -q", "add .", "commit -qm Start"] {
             let mut git = std::process::Command::new("git");
@@ -333,8 +334,13 @@ fn scripts_of_the_guide() -> Vec<String> {
         include_str!("../../ard/src/guide/ash.md"),
     ];
     let guide = guide.concat();
+    let prose = guide.split("```").step_by(2).collect::<String>();
+    let inline = prose.split('`').skip(1).step_by(2);
+    let mut scripts: Vec<String> = inline
+        .filter(|code| code.starts_with("ash "))
+        .map(str::to_owned)
+        .collect();
     let blocks = guide.split("```sh\n").skip(1);
-    let mut scripts = Vec::new();
     for block in blocks.map(|block| block.split("```").next().unwrap()) {
         let starts = |line: &str| {
             ["ard ", "aed ", "ash "]
@@ -347,20 +353,19 @@ fn scripts_of_the_guide() -> Vec<String> {
             starts(command).then(|| command.to_owned())
         });
         scripts.extend(in_comment);
-        let is_one = block.contains("ash bind");
         for line in block.lines() {
             let line = line.split("  # ").next().unwrap().trim_end();
-            match scripts.last_mut().filter(|_| is_one || !starts(line)) {
-                Some(script) if !line.starts_with("ash bind") => {
+            match scripts.last_mut().filter(|_| !starts(line)) {
+                Some(script) => {
                     script.push('\n');
                     script.push_str(line);
                 }
-                _ => scripts.push(line.to_owned()),
+                None => scripts.push(line.to_owned()),
             }
         }
     }
     let with = [
-        ("NAME", "old_name"),
+        ("NAME", "name"),
         ("[FILE]", "a.py"),
         ("CMD", "pytest"),
         ("'old' 'new'", "'old text' 'new'"),
@@ -403,7 +408,8 @@ fn every_example_of_the_guide_works() {
         common::finish(command, "")
     };
     run("ash run -- cargo test");
-    let scripts = scripts_of_the_guide();
+    let mut scripts = scripts_of_the_guide();
+    scripts.sort_by_key(|script| script.starts_with("ash @lib"));
     for script in &scripts {
         let output = run(script);
         assert_eq!(output.exit, 0, "{script}: {output:?}");

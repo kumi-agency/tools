@@ -12,6 +12,7 @@ const MAX_LINES: usize = 12;
 const MAX_CHARS: usize = 400;
 const MAX_BLOCK: usize = 5000;
 const MAX_STATEMENT: usize = 30;
+const LONG_VALUE: usize = 40;
 
 #[derive(Debug, Default)]
 pub struct Cause {
@@ -25,6 +26,7 @@ pub struct Grouped {
     pub said: usize,
     pub covered: Vec<bool>,
     pub unsaid: Vec<bool>,
+    pub cut: usize,
 }
 
 fn regex(pattern: &str) -> Regex {
@@ -37,6 +39,10 @@ static LISTED: LazyLock<Regex> = LazyLock::new(|| regex(r"^(?:FAILED|ERROR) .+? 
 static THREAD: LazyLock<Regex> =
     LazyLock::new(|| regex(r"^thread '.*'(?: \(\d+\))? (?P<rest>panicked at .*)$"));
 static ADDRESS: LazyLock<Regex> = LazyLock::new(|| regex(r"\b0x[0-9a-fA-F]+"));
+
+fn is_empty(line: &str) -> bool {
+    line.trim().is_empty() || line.starts_with("note: run with `RUST_BACKTRACE=1`")
+}
 
 pub fn is_of_pytest(line: &str) -> bool {
     line == "E" || line.starts_with("E ")
@@ -74,7 +80,7 @@ impl Cause {
             let is_error = |index: &usize| whole.errors[*index];
             let from = details.iter().position(is_error).unwrap_or(0);
             let of = details[from..].iter().copied();
-            cause.lines = of.filter(|line| !lines[*line].trim().is_empty()).collect();
+            cause.lines = of.filter(|line| !is_empty(&lines[*line])).collect();
         }
         cause.lines.truncate(MAX_LINES);
         let shown = |line: &usize| {
@@ -114,8 +120,23 @@ impl Cause {
             .into_owned()
     }
 
-    fn chars(&self) -> usize {
-        self.texts.iter().map(|text| text.chars().count() + 1).sum()
+    fn told(&self, depth: Depth) -> Vec<&str> {
+        let texts = || self.texts.iter().map(String::as_str);
+        let said: Vec<&str> = texts().filter(|text| is_of_pytest(text)).collect();
+        let place = self.texts.last().filter(|text| !is_of_pytest(text));
+        let place = place.map(String::as_str);
+        match depth {
+            Depth::Whole => texts().collect(),
+            Depth::Start if said.is_empty() => texts().take(4).collect(),
+            Depth::Least if said.is_empty() => texts().take(2).collect(),
+            Depth::Start => said.into_iter().take(2).chain(place).collect(),
+            Depth::Least => said.into_iter().take(1).chain(place).collect(),
+        }
+    }
+
+    fn chars(&self, depth: Depth) -> usize {
+        let texts = self.told(depth);
+        texts.iter().map(|text| text.chars().count() + 1).sum()
     }
 }
 
@@ -130,10 +151,18 @@ fn said_by_pytest(lines: &[String], start: usize, end: usize) -> Vec<usize> {
         let text = lines[*index][1..].trim();
         !text.is_empty() && text != "Use -v to get more diff"
     };
-    let mut said: Vec<usize> = (first..=last)
-        .filter(says_more)
-        .take(MAX_LINES - 2)
-        .collect();
+    let mut said: Vec<usize> = Vec::new();
+    for line in (first..=last).filter(says_more) {
+        let again = lines[line].split_once("where ").map(|(_, value)| value);
+        let again = again.and_then(|value| Some(value.rsplit_once(" = ")?.0));
+        let again = again.filter(|value| value.len() >= LONG_VALUE);
+        let is_again =
+            again.is_some_and(|value| said.iter().any(|before| lines[*before].contains(value)));
+        if !is_again {
+            said.push(line);
+        }
+    }
+    said.truncate(MAX_LINES - 2);
     let mut before = (start..first).rev().take(MAX_STATEMENT);
     if let Some(statement) = before.find(|index| lines[*index].starts_with('>')) {
         said.insert(0, statement);
@@ -145,10 +174,51 @@ fn said_by_pytest(lines: &[String], start: usize, end: usize) -> Vec<usize> {
     said
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Depth {
+    Whole,
+    Start,
+    Least,
+}
+
 struct Group<'a> {
     tests: Vec<usize>,
     cause: &'a Cause,
-    is_said: bool,
+    said: Option<Depth>,
+}
+
+fn say(groups: &mut [Group], room: usize) {
+    let mut order: Vec<usize> = (0..groups.len()).collect();
+    order.retain(|at| groups[*at].cause.chars(Depth::Least) > 0);
+    order.sort_by_key(|at| std::cmp::Reverse(groups[*at].tests.len()));
+    let all = |depth: Depth| -> usize {
+        let chars = order.iter().map(|at| groups[*at].cause.chars(depth));
+        chars.sum()
+    };
+    if all(Depth::Whole) <= room {
+        order
+            .iter()
+            .for_each(|at| groups[*at].said = Some(Depth::Whole));
+        return;
+    }
+    let mut left = room;
+    let first = order.first().copied();
+    let first_whole = first.map(|at| (at, Depth::Whole));
+    let least = order.iter().map(|at| (*at, Depth::Least));
+    let more = order.iter().map(|at| (*at, Depth::Start));
+    let steps: Vec<(usize, Depth)> = match all(Depth::Least) <= room {
+        true => least.chain(first_whole).chain(more).collect(),
+        false => first_whole.into_iter().chain(least).collect(),
+    };
+    for (at, depth) in steps {
+        let group = &mut groups[at];
+        let before = group.said.map_or(0, |depth| group.cause.chars(depth));
+        let chars = group.cause.chars(depth);
+        if chars > before && chars - before <= left {
+            left -= chars - before;
+            group.said = Some(depth);
+        }
+    }
 }
 
 pub fn grouped(whole: &Whole, failed: &[Failed], causes: &[Cause], max: usize) -> Option<Grouped> {
@@ -168,7 +238,7 @@ pub fn grouped(whole: &Whole, failed: &[Failed], causes: &[Cause], max: usize) -
             groups.push(Group {
                 tests: Vec::new(),
                 cause,
-                is_said: false,
+                said: None,
             });
         }
         groups[at].tests.push(index);
@@ -180,39 +250,52 @@ pub fn grouped(whole: &Whole, failed: &[Failed], causes: &[Cause], max: usize) -
         true => "; those with the same reason stand together above it",
         false => "",
     };
-    let head = format!("[{ash}: {count}, each with the number of its line in the log{same}]\n");
+    let head = |cut: &str| {
+        format!("[{ash}: {count}, each with the number of its line in the log{cut}{same}]\n")
+    };
+    let are_cut = "; long reasons are cut";
     let unsaid = format!("[{ash}: no reason is shown for these]\n");
     let chars = |text: &str| text.chars().count();
     let names: usize = failed.iter().map(|test| chars(&row(test))).sum();
-    let used = chars(&head) + names + chars(&unsaid);
-    let mut left = (max - others).checked_sub(used)?;
-    let mut order: Vec<usize> = (0..groups.len()).collect();
-    order.sort_by_key(|at| std::cmp::Reverse(groups[*at].tests.len()));
-    for at in order {
-        let cost = groups[at].cause.chars();
-        if cost > 0 && cost <= left {
-            left -= cost;
-            groups[at].is_said = true;
-        }
-    }
+    let used = chars(&head(are_cut)) + names + chars(&unsaid);
+    say(&mut groups, (max - others).checked_sub(used)?);
+    let cut_of = |group: &Group| -> usize {
+        let Some(depth) = group.said else {
+            return 0;
+        };
+        let texts = group.cause.told(depth);
+        let lines = group.cause.lines.iter().zip(&group.cause.texts);
+        let is_cut = |(line, text): &(&usize, &String)| {
+            whole.errors[**line] && !texts.contains(&text.as_str())
+        };
+        lines.filter(is_cut).count() * group.tests.len()
+    };
+    let is_cut = |group: &Group| group.said.is_some_and(|depth| depth != Depth::Whole);
     let mut out = Grouped {
-        text: head,
+        text: head(match groups.iter().any(is_cut) {
+            true => are_cut,
+            false => "",
+        }),
+        cut: groups.iter().map(cut_of).sum(),
         said: 0,
         covered,
         unsaid: vec![false; whole.lines.len()],
     };
-    for group in groups.iter().filter(|group| group.is_said) {
+    for group in &groups {
+        let Some(depth) = group.said else {
+            continue;
+        };
         group
             .tests
             .iter()
             .for_each(|test| out.text += &row(&failed[*test]));
-        for text in &group.cause.texts {
+        for text in group.cause.told(depth) {
             out.text += text;
             out.text.push('\n');
         }
         out.said += group.tests.len();
     }
-    let rest = groups.iter().filter(|group| !group.is_said);
+    let rest = groups.iter().filter(|group| group.said.is_none());
     let mut rest: Vec<usize> = rest.flat_map(|group| group.tests.iter().copied()).collect();
     rest.sort_unstable();
     if !rest.is_empty() && out.said > 0 {
