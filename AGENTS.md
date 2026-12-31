@@ -54,13 +54,13 @@ cargo test --locked -p TOOL
 
 ```sh
 python3 bench/bench.py run --times 3 --node NODE    # without --node, not on another machine
-python3 bench/bench.py table bench/results/0.3.1.csv
+python3 bench/bench.py table bench/results/0.4.0.csv
 ```
 
 - `plain` and `guide` do `bug`, `rename`, `rust`, `node` and `session`: eight steps on two machines, with a compaction in the middle. `cut` and `handover` go on with `long` after a compaction, without and with `aho`.
 - In `0.3.0.csv`, `draft` is an earlier wording of the guide, and `short` a summary that leaves out what `ash handover`, the `aho` of that time, shows by a hook. Its runs were subagents, and both arms of `long` went on from the same summaries.
 - `tried.csv` has two changes that saved nothing against 0.3.0 (`guide`) and were dropped: a failure of `ash` that brings the function an error names (`function`), and that with `arc run --push DIR` (`push`). Its runs were subagents, too, and `session` went on from a written summary.
-- In `0.3.1.csv`, `guide` is 0.3.1, `v030` is 0.3.0 with its own guide, and `mix` is 0.3.1 with the guide of 0.3.0. Its runs were subagents that read the task from a file. `session` was cut after four steps and went on from a summary; three more runs of it with 0.3.0 are `session-guide` in `tried.csv`. `rust` spreads from 9,700 to 16,600 in all arms: compare it only with runs of the same hour.
+- In `0.4.0.csv`, `guide` is 0.4.0, `before` the same without `aho` and the new formats of `ard`, `v030` is 0.3.0 with its own guide, and `mix` is `before` with the guide of 0.3.0. Its runs were subagents that read the task from a file. `session` was cut after four steps and went on from a summary; three more runs of it with 0.3.0 are `session-guide` in `tried.csv`. `rust` spreads from 9,700 to 17,500 in all arms: six runs of `guide` had a median of 16,600, the next six 11,800. Compare it only with runs of the same hour, and with twelve of them.
 - What saves nothing is dropped.
 - Before a release that changes the guide or an output, run it and add `bench/results/VERSION.csv`.
 
