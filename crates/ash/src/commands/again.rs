@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use ash::background::NewJob;
+use ash::background::{self, NewJob};
 use ash::capture::Mode;
 use ash::config::Config;
 use ash::config::variable;
@@ -9,8 +9,9 @@ use ash::model::Error;
 use ash::output::Target;
 use ash::protocol::Job;
 use ash::rerun;
+use ash::text::ash;
 
-use super::background::begin;
+use super::background::{begin, not_set};
 use super::run::execute;
 use super::{Context, Response};
 use crate::cli::{AgainArgs, HowArgs};
@@ -28,11 +29,17 @@ pub fn again(context: &Context, args: AgainArgs, called_at: Instant) -> Result<R
     let jobs: Vec<Job> = records.map(|record| record.job).collect();
     let places = jobs.iter().map(|job| rerun::place(job, &state));
     let mut places = places.collect::<Result<Vec<_>, _>>()?;
+    let missing = background::missing(&jobs[0])?;
     let mark = |target: &mut Target, job: &Job| {
         target.command = Some(job.script.source());
         target.repeats = Some(job.run);
         target.without.clone_from(&chosen.without);
         target.outcome.notes.extend(chosen.note.clone());
+        if !missing.is_empty() {
+            let command = ash(&format!("again {}", job.run));
+            let note = not_set(&missing, "the command", &command);
+            target.outcome.notes.push(note);
+        }
     };
     let first = &jobs[0];
 

@@ -386,7 +386,14 @@ pub struct Restarted {
     pub missing: Vec<String>,
 }
 
-fn inherited() -> Vec<String> {
+pub fn missing(job: &Job) -> Result<Vec<String>, Error> {
+    let variables = job.place.variables()?;
+    let is_missing =
+        |name: &&String| env::var_os(name).is_none() && !variables.contains_key(&***name);
+    Ok(job.inherited.iter().filter(is_missing).cloned().collect())
+}
+
+pub fn inherited() -> Vec<String> {
     let names = env::vars_os().filter_map(|(name, _)| name.into_string().ok());
     let is_own = |name: &String| {
         matches!(
@@ -424,11 +431,7 @@ pub fn restart(record: Record, session: &Session) -> Result<Restarted, Error> {
         return Err(Error::usage(message));
     }
     directory(job.place.dir.as_path(), Path::new("/"))?;
-    let variables = job.place.variables()?;
-    let is_missing =
-        |name: &String| env::var_os(name).is_none() && !variables.contains_key(&**name);
-    let missing = job.inherited.iter().filter(|name| is_missing(name));
-    let missing = missing.cloned().collect();
+    let missing = missing(job)?;
     let new = NewJob {
         name,
         place: job.place.clone(),

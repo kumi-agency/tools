@@ -43,6 +43,43 @@ return results.filter(r => r.code !== 0 || r.name === 'c');
     assert_eq!(output.error, "");
 }
 
+#[cfg(unix)]
+#[test]
+fn the_example_of_the_guide_says_what_has_failed() {
+    let guide = include_str!("../../ard/src/guide/ash.md");
+    let (_, code) = guide.split_once("ash eval - <<'EOF'\n").unwrap();
+    let (code, _) = code.split_once("\nEOF\n").unwrap();
+    assert!(code.contains("'make test'"), "{code}");
+    let code = code.replace("'make test'", "{ shell: 'cat log; exit $(cat code)' }");
+    let workspace = Workspace::new();
+    for name in ["api", "web"] {
+        std::fs::create_dir_all(workspace.path("packages").join(name)).unwrap();
+    }
+    workspace.put("packages/api/log", "== 3 passed in 0.02s ==\n");
+    workspace.put("packages/api/code", "0");
+    let failure = "F                                                                        [100%]\n\
+                   =================================== FAILURES ===================================\n\
+                   ____________________________________ test_a ____________________________________\n\n\
+                   \u{20}   def test_a():\n>       assert 1 == 2\nE       assert 1 == 2\n\n\
+                   tests/test_a.py:7: AssertionError\n\
+                   =========================== short test summary info ============================\n\
+                   FAILED tests/test_a.py::test_a - assert 1 == 2\n1 failed in 0.02s\n";
+    std::fs::create_dir(workspace.path("packages/web/tests")).unwrap();
+    workspace.put("packages/web/tests/test_a.py", "\n".repeat(7));
+    workspace.put("packages/web/log", failure);
+    workspace.put("packages/web/code", "1");
+    let output = script(&workspace, &[], &code);
+    assert_eq!(output.exit, 0, "{output:?}");
+    let shown = |name: &str| workspace.path(name).display().to_string();
+    let expected = format!(
+        "{} 0 == 3 passed in 0.02s ==\n{} 1 1 failed in 0.02s tests/test_a.py::test_a\n\
+         tests/test_a.py 7 E       assert 1 == 2\n",
+        shown("packages/api"),
+        shown("packages/web")
+    );
+    assert_eq!(output.out, expected);
+}
+
 #[test]
 fn commands_wait_for_their_turn() {
     let workspace = Workspace::new();

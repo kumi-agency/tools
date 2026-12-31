@@ -181,14 +181,20 @@ pub fn restart(context: &Context, args: RestartArgs) -> Result<Response, Error> 
                     "restart {}",
                     target.job.as_deref().unwrap_or_default()
                 ));
-                target.outcome.notes.push(format!(
-                    "whoever started it had {}, which is not set now; if the job needs it: \
-                     {}=VALUE {restart}",
-                    missing.join(", "),
-                    missing.join("=VALUE "),
-                ));
+                target
+                    .outcome
+                    .notes
+                    .push(not_set(&missing, "the job", &restart));
             }
         },
+    )
+}
+
+pub fn not_set(missing: &[String], needed_by: &str, command: &str) -> String {
+    format!(
+        "whoever started it had {}, which is not set now; if {needed_by} needs it: {}=VALUE {command}",
+        missing.join(", "),
+        missing.join("=VALUE "),
     )
 }
 

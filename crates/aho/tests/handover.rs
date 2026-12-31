@@ -386,6 +386,19 @@ fn work_in_other_repositories_is_found_without_names() {
 }
 
 #[test]
+fn the_lines_of_a_new_file_are_in_the_sum() {
+    let work = Work::new("new-file");
+    work.put("a/new.txt", "1\n2\n3\n");
+    let all = work.run(&[]);
+    let changed = format!("changed in {}: 1 file, +3 -0\n", work.shown("a"));
+    assert!(all.contains(&changed), "{all}");
+    work.put("a/one.txt", "1\n2\n");
+    let all = work.run(&[]);
+    let changed = format!("changed in {}: 2 files, +4 -0\n", work.shown("a"));
+    assert!(all.contains(&changed), "{all}");
+}
+
+#[test]
 fn another_session_is_named_but_not_taken_over() {
     let work = Work::new("sessions");
     work.run(&["add", "next", "of one"]);

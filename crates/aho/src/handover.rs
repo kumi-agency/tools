@@ -293,6 +293,9 @@ fn changes(current: &Path, top: &Path) -> Option<Workspace> {
     if data.total_files == 0 {
         return None;
     }
+    let of =
+        |count: fn(&diff::FileData) -> Option<usize>| data.files.iter().filter_map(count).sum();
+    let (added, removed): (usize, usize) = (of(|file| file.added), of(|file| file.removed));
     let files = data.files.into_iter().map(|file| {
         let path = current.join(&file.path);
         let inside = path.strip_prefix(top).ok();
@@ -310,8 +313,8 @@ fn changes(current: &Path, top: &Path) -> Option<Workspace> {
     Some(Workspace {
         dir: top.display().to_string(),
         total_files: data.total_files,
-        added: data.added,
-        removed: data.removed,
+        added: data.added.max(added),
+        removed: data.removed.max(removed),
         files: files.collect(),
     })
 }

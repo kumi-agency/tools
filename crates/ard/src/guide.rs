@@ -116,7 +116,7 @@ mod tests {
             "{all}"
         );
         let without_aho = text(|name| name != "aho");
-        for (guide, limit) in [(&all, 3000), (&without_aho, 2733)] {
+        for (guide, limit) in [(&all, 4220), (&without_aho, 3850)] {
             let count = guide.chars().count();
             assert!(count <= limit, "{count}");
         }
@@ -127,6 +127,7 @@ mod tests {
         for part in [
             "`aed` edits",
             "ash run",
+            "ash eval",
             "arc ",
             "aho add",
             "another machine",

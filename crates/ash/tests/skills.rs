@@ -310,8 +310,15 @@ fn two_repositories(workspace: &Workspace) {
     file("app/src/a.py", &a);
     file("lib/a.py", &a);
     file("lib/src/d.py", "old_name = 1\n");
+    for name in ["api", "web", "packages/api", "packages/web"] {
+        file(&format!("app/{name}/a.txt"), "one\n");
+    }
     for name in ["app", "lib"] {
-        for args in ["init -q", "add .", "commit -qm Start"] {
+        let more = ["commit --allow-empty -qm More"; 3];
+        for args in ["init -q", "add .", "commit -qm Start"]
+            .into_iter()
+            .chain(more)
+        {
             let mut git = std::process::Command::new("git");
             git.args(["-c", "user.name=a", "-c", "user.email=a@example.com"]);
             git.args(args.split(' ')).current_dir(workspace.path(name));
@@ -319,7 +326,7 @@ fn two_repositories(workspace: &Workspace) {
         }
     }
     let fake = ["cargo", "make", "pytest"].map(|name| (name, "echo 1 passed"));
-    for (name, act) in fake.into_iter().chain([("npm", "exec sleep 60")]) {
+    for (name, act) in fake.into_iter().chain([("npm", "exec aid http 38479 200")]) {
         workspace.put(&format!("bin/{name}"), format!("#!/bin/sh\n{act}\n"));
         let mode = std::os::unix::fs::PermissionsExt::from_mode(0o700);
         std::fs::set_permissions(workspace.path(&format!("bin/{name}")), mode).unwrap();
@@ -337,7 +344,7 @@ fn scripts_of_the_guide() -> Vec<String> {
     let prose = guide.split("```").step_by(2).collect::<String>();
     let inline = prose.split('`').skip(1).step_by(2);
     let mut scripts: Vec<String> = inline
-        .filter(|code| code.starts_with("ash "))
+        .filter(|code| code.starts_with("ash ") && *code != "ash eval")
         .map(str::to_owned)
         .collect();
     let blocks = guide.split("```sh\n").skip(1);
@@ -368,6 +375,7 @@ fn scripts_of_the_guide() -> Vec<String> {
         ("NAME", "name"),
         ("[FILE]", "a.py"),
         ("CMD", "pytest"),
+        ("--wait-port 3000", "--wait-port 38479"),
         ("'old' 'new'", "'old text' 'new'"),
     ];
     let filled = |script: String| {

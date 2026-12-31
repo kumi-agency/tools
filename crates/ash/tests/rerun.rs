@@ -568,6 +568,25 @@ fn a_command_runs_again_where_and_how_it_did() {
 }
 
 #[test]
+fn a_variable_that_the_last_run_had_is_named() {
+    let workspace = Workspace::new();
+    let run = |variable: Option<&str>, args: &[&str]| {
+        let mut command = workspace.command(args);
+        command.envs(variable.map(|value| ("LIB_PATH", value)));
+        common::finish(command, "")
+    };
+    let first = run(Some("a-value"), &["run", "--", "aid", "env", "LIB_PATH"]);
+    assert_eq!(first.exit, 0, "{first:?}");
+    let expected = "[ash] whoever started it had LIB_PATH, which is not set now; if the command \
+                    needs it: LIB_PATH=VALUE ash again 1\n";
+    let without = run(None, &["again", "1"]);
+    assert!(without.out.contains(expected), "{}", without.out);
+    assert!(!without.out.contains("a-value"), "{}", without.out);
+    let with = run(Some("a-value"), &["again", "1"]);
+    assert!(!with.out.contains("not set now"), "{}", with.out);
+}
+
+#[test]
 fn all_targets_of_the_last_call_run_again() {
     let workspace = Workspace::new();
     let check = check(&workspace);

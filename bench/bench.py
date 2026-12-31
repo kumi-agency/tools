@@ -18,7 +18,7 @@ PACKAGES = ["pytest==8.4.2", "freezegun==1.5.5"]
 FIELDS = ["run", "new_tokens", "output_tokens", "turns", "seconds", "dollars", "wrong"]
 TASKS = {**TASKS, "session": (session.make, session.PROMPT, session.check)}
 WITH_NODE = ["node", "session"]
-ARMS = {arm: ["bug", "rename", "rust", *WITH_NODE] for arm in ("plain", "guide")}
+ARMS = {arm: ["bug", "rename", "rust", "many", *WITH_NODE] for arm in ("plain", "guide")}
 CUTS = {"cut": ["long"], "handover": ["long"]}
 READ = "Run `aho` first: it shows where the work stands.\n\n"
 

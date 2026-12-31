@@ -5,7 +5,7 @@ Runs commands in one or several directories with bounded output, for AI agents. 
 ## Install
 
 ```sh
-version=0.4.0
+version=0.4.1
 case "$(uname -sm)" in
   "Darwin arm64") target=aarch64-apple-darwin ;;
   "Linux x86_64") target=x86_64-unknown-linux-musl ;;
@@ -22,7 +22,7 @@ curl -fsSL -O "$url/$name.tar.gz" -O "$url/SHA256SUMS" &&
   ~/.local/bin/ash skills guide > ~/.claude/skills/agent-tools/SKILL.md
 ```
 
-macOS on Apple silicon, Linux on x86_64 and aarch64. Windows on x86_64: `ash-0.4.0-x86_64-pc-windows-msvc.zip`. Where the system has another `ash`, as Alpine does, put this one behind it on `PATH`.
+macOS on Apple silicon, Linux on x86_64 and aarch64. Windows on x86_64: `ash-0.4.1-x86_64-pc-windows-msvc.zip`. Where the system has another `ash`, as Alpine does, put this one behind it on `PATH`.
 
 ## Use
 

@@ -17,3 +17,6 @@ new lines
 AED
 aed replace 'old' 'new' a.py
 ```
+
+Also `@@ replace all`, `@@ delete`, `@@ create` with a new file, `@@ symbol NAME` with the new code of a function, and
+`@@ move NAME to b.py`.

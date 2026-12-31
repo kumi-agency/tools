@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -55,6 +56,11 @@ library's tests to the new name and add one for the alias. `PYTHONPATH=src pytho
 4. Move {dir}/app, a git repository that uses {dir}/lib-next, to the new name. `python3 -m pytest -q` has to pass there.
 5. Write {dir}/REPORT.md: for each of click, lib-next and app one line with the changed files and how many tests \
 passed at last."""
+MANY = """Each directory in {dir}/services is a service of its own with a `./check.sh` that has to pass. Some do not. \
+Find the causes and fix them in the code of these services, without changing a test or a check.sh, until all of them \
+pass. Then write {dir}/STATUS.json: an object with one entry for each service by the name of its directory, and in it \
+`version` from its service.json, `passed`, the number of tests that pass at the end, and `failed_before`, a sorted list \
+of the tests that failed at the beginning, as pytest names them: `tests/test_x.py::test_y[z]`."""
 FIRST = "Do steps 1 and 2 now and then stop. The others follow later."
 THEN = "Go on: do the steps that are left. Do again nothing that is done."
 
@@ -199,6 +205,143 @@ FILES = {
         """,
 }
 
+SERVICES = {
+    "accounts": ("lists", 7),
+    "billing": ("money", 12),
+    "catalog": ("lists", 9),
+    "exports": ("money", 5),
+    "gateway": ("waits", 11),
+    "invoices": ("money", 8),
+    "jobs": ("waits", 6),
+    "mails": ("waits", 14),
+    "reports": ("lists", 10),
+    "search": ("lists", 13),
+}
+MODULES = {
+    "lists": (
+        '''\
+        """Pages of long lists. The first page is 1."""
+
+
+        def count(total, size):
+            """How many pages it takes, at least one."""
+            return max(1, -(-total // size))
+
+
+        def page(items, number, size):
+            """The items of one page."""
+            start = (number - 1) * size
+            return items[start : start + size]
+
+
+        def around(number, last, width=2):
+            """The numbers of the pages next to one, for links."""
+            return list(range(max(1, number - width), min(last, number + width) + 1))
+        ''',
+        """\
+        import pytest
+
+        from app.lists import around, count, page
+
+
+        @pytest.mark.parametrize("n", range({cases}))
+        def test_page(n):
+            assert page(list(range(100)), n + 1, 5) == list(range(n * 5, n * 5 + 5))
+
+
+        @pytest.mark.parametrize(("total", "pages"), [(0, 1), (1, 1), (10, 1), (11, 2), (95, 10)])
+        def test_count(total, pages):
+            assert count(total, 10) == pages
+
+
+        def test_around():
+            assert around(1, 9) == [1, 2, 3]
+            assert around(5, 9) == [3, 4, 5, 6, 7]
+            assert around(9, 9) == [7, 8, 9]
+        """,
+    ),
+    "money": (
+        '''\
+        """Amounts in cents."""
+
+
+        def text(cents, currency="EUR"):
+            """An amount as people read it, such as -1,234.50 EUR."""
+            sign = "-" if cents < 0 else ""
+            whole, rest = divmod(abs(cents), 100)
+            return f"{sign}{whole:,}.{rest:02d} {currency}"
+
+
+        def split(cents, parts):
+            """An amount in parts that differ by one cent at most, the larger ones first."""
+            each, left = divmod(cents, parts)
+            return [each + 1] * left + [each] * (parts - left)
+        ''',
+        """\
+        import pytest
+
+        from app.money import split, text
+
+
+        @pytest.mark.parametrize("n", range(1, {cases} + 1))
+        def test_split(n):
+            parts = split(1000, n)
+            assert sum(parts) == 1000 and len(parts) == n and max(parts) - min(parts) <= 1
+
+
+        @pytest.mark.parametrize(("cents", "shown"), [(5, "0.05 EUR"), (123450, "1,234.50 EUR"), (-250, "-2.50 EUR")])
+        def test_text(cents, shown):
+            assert text(cents) == shown
+        """,
+    ),
+    "waits": (
+        '''\
+        """How long to wait before the next try."""
+
+
+        def delay(attempt, first=0.5, most=60):
+            """Seconds before a try: twice as long each time, up to a limit."""
+            return min(most, first * 2 ** (attempt - 1))
+
+
+        def total(attempts, **more):
+            """Seconds that all tries wait together."""
+            return sum(delay(n, **more) for n in range(1, attempts + 1))
+        ''',
+        """\
+        import pytest
+
+        from app.waits import delay, total
+
+
+        @pytest.mark.parametrize("n", range(1, {cases} + 1))
+        def test_delay(n):
+            assert delay(n, first=1, most=10**6) == 2 ** (n - 1)
+
+
+        @pytest.mark.parametrize("n", [8, 20, 40])
+        def test_limit(n):
+            assert delay(n) == 60
+
+
+        def test_total():
+            assert total(4) == 7.5
+        """,
+    ),
+}
+FAULTS = {
+    "catalog": ("lists", "max(1, -(-total // size))", "max(1, total // size + 1)"),
+    "reports": ("lists", "max(1, -(-total // size))", "max(1, total // size + 1)"),
+    "invoices": ("money", "divmod(abs(cents), 100)", "divmod(cents, 100)"),
+    "mails": ("waits", "min(most, first * 2 ** (attempt - 1))", "first * 2 ** min(most, attempt - 1)"),
+}
+FAILED = {
+    "catalog": ["tests/test_lists.py::test_count[10-1]"],
+    "reports": ["tests/test_lists.py::test_count[10-1]"],
+    "invoices": ["tests/test_money.py::test_text[-250--2.50 EUR]"],
+    "mails": [f"tests/test_waits.py::test_limit[{n}]" for n in (20, 40, 8)],
+}
+
 
 def shell(command, cwd):
     return subprocess.run(command, shell=True, cwd=cwd, capture_output=True, text=True)
@@ -297,6 +440,25 @@ def make_node(target, root):
     repository(target / "ledger", IGNORED + "build/\n")
 
 
+def make_many(target, root):
+    for number, (name, (module, cases)) in enumerate(SERVICES.items()):
+        service = target / "services" / name
+        for folder in ("app", "tests"):
+            (service / folder).mkdir(parents=True)
+        code, tests = map(dedent, MODULES[module])
+        (service / "app/__init__.py").write_text("")
+        (service / f"app/{module}.py").write_text(code)
+        (service / f"tests/test_{module}.py").write_text(tests.replace("{cases}", str(cases)))
+        data = {"name": name, "version": f"{number % 3 + 1}.{number * 7 % 10}.{number}", "port": 8100 + number}
+        (service / "service.json").write_text(json.dumps(data, indent=2) + "\n")
+        check = dedent(FILES["ledger/check.sh"]).partition("python3 -m pytest")[0]
+        (service / "check.sh").write_text(check + "python3 -m pytest -v -p no:cacheprovider tests\n")
+        (service / "check.sh").chmod(0o755)
+    for name, (module, old, new) in FAULTS.items():
+        broken(target / "services" / name / f"app/{module}.py", old, new)
+    repository(target / "services", IGNORED + "build/\n")
+
+
 def make_long(target, root):
     make_bug(target, root)
     make_rename(target, root)
@@ -374,6 +536,26 @@ def check_node(target, node):
     return wrong + ([] if there else [f"report: {data}"])
 
 
+def check_many(target, _):
+    services = target / "services"
+    wrong = same(services, "*/tests", "*/check.sh", "*/service.json")
+    expected = {}
+    for name in SERVICES:
+        done = shell("./check.sh", services / name)
+        passed = re.search(r"(\d+) passed", done.stdout)
+        wrong += [f"{name} fails"] if done.returncode else []
+        expected[name] = {
+            "version": json.loads((services / name / "service.json").read_text())["version"],
+            "passed": int(passed[1]) if passed else 0,
+            "failed_before": sorted(FAILED.get(name, [])),
+        }
+    status = target / "STATUS.json"
+    if not status.exists():
+        return [*wrong, "no STATUS.json"]
+    found = json.loads(status.read_text())
+    return wrong + [f"STATUS.json: {name}" for name in expected if found.get(name) != expected[name]]
+
+
 def check_long(target, _):
     report = target / "REPORT.md"
     text = report.read_text() if report.exists() else ""
@@ -388,5 +570,6 @@ TASKS = {
     "rename": (make_rename, RENAME, check_rename),
     "rust": (make_rust, RUST, check_rust),
     "node": (make_node, NODE, check_node),
+    "many": (make_many, MANY, check_many),
     "long": (make_long, LONG, check_long),
 }

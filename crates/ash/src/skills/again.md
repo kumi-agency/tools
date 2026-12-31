@@ -31,6 +31,8 @@ ash again 12 --full        # show the whole output, not only what has changed
 - Variables are those that the session or the name has now. If the name stands for another
   directory by now, nothing runs, and the message has a command that names the directory.
   Files with variables are read again.
+- `A=1 ash run -- CMD` gives a variable to that call alone: `ash again` runs without it and says so. After
+  `ash run -- A=1 CMD`, it has it.
 - `ash again srv`: a job of `ash start` starts in the background again, under the same name and with the same
   condition for when it is ready. If it still runs, use `ash restart`.
 - What it has read with `--stdin` is not kept, so give that again.

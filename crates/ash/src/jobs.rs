@@ -2,6 +2,7 @@ use std::io;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use crate::background;
 use crate::capture::{Mode, older_log};
 use crate::client::{Connection, Leave, Takes, own_input};
 use crate::cmdline::Script;
@@ -97,6 +98,7 @@ pub fn start(run: Run, session: &Session, config: &Config, takes: Takes) -> Resu
     let count = run.places.len() as u64;
     let take = |state: &mut session::State| Ok((state.take_numbers(count), session.folder_id()));
     let (first, folder) = session.update(take)?;
+    let inherited = background::inherited();
     let job = |(number, place): (u64, Place)| Job {
         run: number,
         call: first,
@@ -112,7 +114,7 @@ pub fn start(run: Run, session: &Session, config: &Config, takes: Takes) -> Resu
         log_limit: LogLimit::End(config::LOG_LIMIT),
         ready: None,
         tag: None,
-        inherited: Vec::new(),
+        inherited: inherited.clone(),
         caller: session.caller.clone(),
     };
     let jobs: Vec<Job> = (first..).zip(run.places).map(job).collect();
