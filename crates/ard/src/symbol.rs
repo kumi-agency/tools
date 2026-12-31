@@ -256,7 +256,7 @@ pub(crate) fn pick(
         other.is_declaration && other.name == first.name && other.start != first.start
     });
     let others = matches.iter().filter(|other| {
-        source.language == Language::Sql
+        source.language.is_secondary()
             && line.is_none()
             && !selected.iter().any(|one| std::ptr::eq(*one, **other))
     });

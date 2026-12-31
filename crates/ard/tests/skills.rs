@@ -221,6 +221,17 @@ fn project() -> Repo {
         "id,name,price,kind\n".to_owned() + &"7,a,1.5,new\n".repeat(60),
     );
     repo.write("schema.sql", "CREATE TABLE users (id int);\n");
+    repo.write("infra/main.tf", "variable \"region\" {\n}\n");
+    repo.write("Dockerfile", "FROM alpine\nCMD [\"sh\"]\n");
+    repo.write("Makefile", "all: a.txt\n\ttrue\n");
+    repo.write(
+        "pom.xml",
+        "<project><dependencies><dependency><artifactId>junit</artifactId></dependency></dependencies></project>\n",
+    );
+    repo.write(
+        "strings.xml",
+        "<resources><string name=\"app_name\">a</string></resources>\n",
+    );
     repo.write(
         "out.log",
         "line\n".repeat(9000) + "error: it failed\nthe end\n",

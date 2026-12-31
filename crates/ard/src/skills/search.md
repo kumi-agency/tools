@@ -91,7 +91,7 @@ matches than `-m` allows. Of one with more than 100 lines, it shows the innermos
 or else 3 lines on each side of the match, or as many as `-C` says, below a line such as
 `@@ function run, lines 40-310`. It shows these lines, too, outside of functions and in other
 files, Markdown and piped output included. Of a CSV or TSV file, it shows the whole row, also over
-several lines, and of SQL the statement.
+several lines, and of SQL and Terraform the statement or block.
 
 ## Arguments and options
 

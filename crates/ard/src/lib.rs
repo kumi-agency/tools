@@ -1,10 +1,12 @@
 pub mod blocks;
+mod braces;
 pub mod budget;
 pub mod config;
 pub mod content;
 pub mod data;
 pub mod diff;
 pub mod digest;
+mod docker;
 pub mod document;
 pub mod elsewhere;
 pub mod encoding;
@@ -15,6 +17,7 @@ pub mod guide;
 pub mod history;
 pub mod language;
 pub mod lookup;
+mod make;
 #[cfg(feature = "markdown")]
 pub mod markdown;
 pub mod model;
@@ -34,6 +37,7 @@ pub mod session;
 mod shell;
 pub mod shim;
 pub mod similar;
+mod source;
 mod sql;
 pub mod swift;
 pub mod symbol;

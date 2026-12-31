@@ -156,6 +156,16 @@ fn width_of(text: &str, range: &Range<usize>) -> usize {
     widths.max().unwrap_or_default()
 }
 
+fn is_told_by_name(kind: Kind, name: &str) -> bool {
+    let first = name.split("::").next().unwrap_or_default();
+    if kind == Kind::Config {
+        return true;
+    }
+    let is_apart = first.len() < name.len();
+    let is_variable = kind == Kind::Variable && matches!(first, "local" | "var");
+    is_apart && (first == kind.name() || is_variable)
+}
+
 pub(crate) fn entries<'a>(
     symbols: impl IntoIterator<Item = &'a Symbol>,
     text: &str,
@@ -172,9 +182,19 @@ pub(crate) fn entries<'a>(
             Kind::Column | Kind::Columns => format!("{name} | "),
             kind if kind.is_data() && !on_their_own => format!("{:indent$}", ""),
             Kind::Variable if symbol.signature == symbol.name => {
-                format!("{:indent$}variable ", "")
+                let is_told = is_told_by_name(symbol.kind, &name);
+                let kind = if is_told { "" } else { "variable " };
+                format!("{:indent$}{kind}", "")
             }
             kind if name.is_empty() => format!("{:indent$}{} | ", "", kind.name()),
+            kind if is_told_by_name(kind, &name) => {
+                let between = if symbol.signature.is_empty() {
+                    ""
+                } else {
+                    " | "
+                };
+                format!("{:indent$}{name}{between}", "")
+            }
             kind if symbol.signature.is_empty() => format!("{:indent$}{} {name}", "", kind.name()),
             kind => format!("{:indent$}{} {name} | ", "", kind.name()),
         };

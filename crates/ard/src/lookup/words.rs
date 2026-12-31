@@ -7,6 +7,7 @@ use crate::language::Language;
 use crate::similar::Wanted;
 
 const UNWRITTEN: &str = "Companion";
+const PREFIXES: [&str; 2] = ["local", "var"];
 
 #[derive(Debug, Clone)]
 pub struct Words {
@@ -37,6 +38,10 @@ impl Words {
             _ => &self.words,
         };
         words.iter().enumerate().all(|(index, word)| {
+            let is_prefix = language == Language::Terraform && index < last;
+            if is_prefix && PREFIXES.contains(&word.as_str()) {
+                return true;
+            }
             let is_apart = |found: regex::bytes::Match| {
                 let before = bytes[..found.start()].last();
                 let after = bytes.get(found.end());

@@ -3,6 +3,7 @@ mod ini;
 mod json;
 mod parts;
 mod toml;
+mod xml;
 mod yaml;
 
 use std::ops::Range;
@@ -39,6 +40,7 @@ pub fn parse(text: &str, language: Language) -> Tree {
         Language::Yaml => yaml::parse(text),
         Language::Toml => toml::parse(text),
         Language::Ini => ini::parse(text),
+        Language::Xml => xml::parse(text),
         _ => json::parse(text),
     }
 }

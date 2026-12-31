@@ -4,7 +4,7 @@ Reads, searches and outlines code, documents, logs and history of git or jj, wit
 
 ```sh
 ard outline                   # which files there are and what each defines; start here
-ard outline src/a.rs          # what a file of code, Markdown, SQL, CSV or other data holds
+ard outline src/a.rs          # what a file of code, Markdown, SQL, CSV, XML and so on holds
 ard symbol open_file          # functions or types, wherever they are
 ard symbol data.csv id=7 name price  # columns and rows of a CSV file
 ard symbol src/a.rs:41:7 src/b.rs:9  # those around the places that an error names

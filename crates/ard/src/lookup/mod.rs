@@ -428,14 +428,15 @@ fn select(
     });
     let mut found: Vec<(&Scan, &Symbol)> = found.collect();
     let class = |(scan, symbol): &(&Scan, &Symbol)| match symbol.kind {
-        _ if scan.language == Language::Sql => 1,
+        _ if scan.language.is_secondary() => 1,
         Kind::Section => 2,
         Kind::Block => 3,
         _ => 0,
     };
     let first_class = found.iter().map(class).min();
-    let in_sql = found.iter().filter(|one| class(one) == 1).copied();
-    let in_sql: Vec<(&Scan, &Symbol)> = in_sql.filter(|_| first_class == Some(0)).collect();
+    let in_secondary = found.iter().filter(|one| class(one) == 1).copied();
+    let in_secondary: Vec<(&Scan, &Symbol)> =
+        in_secondary.filter(|_| first_class == Some(0)).collect();
     found.retain(|one| Some(class(one)) == first_class);
     let symbols: Vec<&Symbol> = found.iter().map(|(_, symbol)| *symbol).collect();
     let selected = without_secondary(&symbols);
@@ -522,8 +523,8 @@ fn select(
         is_same_file(other) && declared.is_declaration && declared.name == symbol.name
     });
     let is_elsewhere =
-        |(other, _): &&(&Scan, &Symbol)| scan.language == Language::Sql || !is_same_file(other);
-    let elsewhere = others.iter().filter(is_elsewhere).chain(&in_sql);
+        |(other, _): &&(&Scan, &Symbol)| scan.language.is_secondary() || !is_same_file(other);
+    let elsewhere = others.iter().filter(is_elsewhere).chain(&in_secondary);
     Ok(Pick {
         path: scan.path.clone(),
         language: scan.language,

@@ -635,12 +635,12 @@ fn files_it_cannot_outline_are_refused_with_the_right_code() {
     let large = " ".repeat(10 * 1024 * 1024 + 1);
     fs::write(dir.join("large.rs"), large).unwrap();
     fs::write(dir.join("notes.txt"), "text").unwrap();
-    fs::write(dir.join("Makefile"), "all:\n").unwrap();
+    fs::write(dir.join("LICENSE"), "all:\n").unwrap();
     fs::write(dir.join("a.rs"), "fn a() {}\0").unwrap();
     fs::write(dir.join("b.rs"), "fn a() {}").unwrap();
     let cases: [(&[&str], &str, &str); 8] = [
         (&["notes.txt"], "unsupported_language", "ard read notes.txt"),
-        (&["Makefile"], "unsupported_language", "ard read Makefile"),
+        (&["LICENSE"], "unsupported_language", "ard read LICENSE"),
         (&["large.rs"], "io", "10 MB"),
         (&["a.rs"], "binary", "binary"),
         (&["missing.rs"], "io", "cannot read"),

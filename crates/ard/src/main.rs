@@ -89,7 +89,7 @@ enum Command {
     Read(ReadArgs),
 
     #[command(
-        about = "List the symbols of source files and SQL, the columns of CSV files, the parts of Markdown, JSON, YAML, TOML and settings, or the files of directories"
+        about = "List the symbols of source files, SQL, Terraform and the like, the columns of CSV files, the parts of Markdown, JSON, YAML, XML and settings, or the files of directories"
     )]
     Outline {
         #[arg(help = "Source files or directories [default: the current directory]")]

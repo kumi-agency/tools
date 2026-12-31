@@ -20,9 +20,15 @@ pub enum Language {
     Swift,
     Shell,
     Sql,
+    Proto,
+    GraphQl,
+    Terraform,
+    Docker,
+    Make,
     Json,
     Yaml,
     Toml,
+    Xml,
     Ini,
     Csv,
     Tsv,
@@ -31,7 +37,7 @@ pub enum Language {
 }
 
 impl Language {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 29] = [
         Self::Rust,
         Self::Python,
         Self::TypeScript,
@@ -47,9 +53,15 @@ impl Language {
         Self::Swift,
         Self::Shell,
         Self::Sql,
+        Self::Proto,
+        Self::GraphQl,
+        Self::Terraform,
+        Self::Docker,
+        Self::Make,
         Self::Json,
         Self::Yaml,
         Self::Toml,
+        Self::Xml,
         Self::Ini,
         Self::Csv,
         Self::Tsv,
@@ -69,7 +81,12 @@ impl Language {
             | ".zprofile" => return Some(Self::Shell),
             ".env" | ".envrc" | ".editorconfig" | ".gitconfig" | ".gitmodules" | ".npmrc"
             | ".flake8" | ".pylintrc" | ".coveragerc" => return Some(Self::Ini),
+            "Dockerfile" | "Containerfile" => return Some(Self::Docker),
+            "Makefile" | "makefile" | "GNUmakefile" => return Some(Self::Make),
             name if name.starts_with(".env.") => return Some(Self::Ini),
+            name if name.starts_with("Dockerfile.") && !name.ends_with(".dockerignore") => {
+                return Some(Self::Docker);
+            }
             _ => {}
         }
         let extension = path.extension()?.to_str()?.to_ascii_lowercase();
@@ -91,11 +108,19 @@ impl Language {
             "sh" | "bash" | "zsh" | "ksh" => Self::Shell,
             "sql" | "ddl" | "dml" | "pgsql" | "psql" | "mysql" | "tsql" | "plsql" | "pls"
             | "pks" | "pkb" | "prc" | "hql" => Self::Sql,
+            "proto" => Self::Proto,
+            "graphql" | "graphqls" | "gql" => Self::GraphQl,
+            "tf" | "tofu" | "tfvars" | "hcl" => Self::Terraform,
+            "dockerfile" => Self::Docker,
+            "mk" | "mak" => Self::Make,
             "json" | "jsonc" | "json5" | "jsonl" | "ndjson" | "geojson" | "webmanifest" => {
                 Self::Json
             }
             "yaml" | "yml" => Self::Yaml,
             "toml" => Self::Toml,
+            "xml" | "xsd" | "xsl" | "xslt" | "wsdl" | "plist" | "csproj" | "fsproj" | "vbproj"
+            | "vcxproj" | "props" | "targets" | "resx" | "svg" | "storyboard" | "xib"
+            | "nuspec" | "pom" | "rss" | "atom" | "kml" | "gpx" | "xaml" | "axaml" => Self::Xml,
             "ini" | "cfg" | "properties" | "env" | "desktop" | "service" | "socket" | "timer" => {
                 Self::Ini
             }
@@ -109,16 +134,21 @@ impl Language {
 
     pub fn is_told_by(path: &Path) -> bool {
         let words = [
+            "atom",
             "desktop",
             "env",
+            "pom",
             "properties",
+            "props",
+            "proto",
             "service",
             "socket",
             "tab",
+            "targets",
             "timer",
         ];
         let extension = path.extension().and_then(|extension| extension.to_str());
-        let is_word = extension.is_some_and(|extension| words.contains(&extension));
+        let is_word = extension.is_none_or(|extension| words.contains(&extension));
         Self::of(path).is_some() && (!is_word || path.is_file())
     }
 
@@ -212,9 +242,15 @@ impl Language {
             Self::Swift => "swift",
             Self::Shell => "shell",
             Self::Sql => "sql",
+            Self::Proto => "protobuf",
+            Self::GraphQl => "graphql",
+            Self::Terraform => "terraform",
+            Self::Docker => "dockerfile",
+            Self::Make => "makefile",
             Self::Json => "json",
             Self::Yaml => "yaml",
             Self::Toml => "toml",
+            Self::Xml => "xml",
             Self::Ini => "ini",
             Self::Csv => "csv",
             Self::Tsv => "tsv",
@@ -232,11 +268,21 @@ impl Language {
     }
 
     pub fn is_data(self) -> bool {
-        matches!(self, Self::Json | Self::Yaml | Self::Toml | Self::Ini) || self.is_table()
+        matches!(
+            self,
+            Self::Json | Self::Yaml | Self::Toml | Self::Xml | Self::Ini
+        ) || self.is_table()
     }
 
     pub fn is_table(self) -> bool {
         matches!(self, Self::Csv | Self::Tsv)
+    }
+
+    pub fn is_secondary(self) -> bool {
+        matches!(
+            self,
+            Self::Sql | Self::Proto | Self::GraphQl | Self::Terraform | Self::Docker | Self::Make
+        )
     }
 
     pub fn may_be_large(self) -> bool {
@@ -261,10 +307,11 @@ impl Language {
             Self::Json
             | Self::Yaml
             | Self::Toml
+            | Self::Xml
             | Self::Ini
             | Self::Csv
-            | Self::Tsv
-            | Self::Sql => true,
+            | Self::Tsv => true,
+            _ if self.is_secondary() => true,
             _ => self.definition().is_some(),
         }
     }
@@ -310,10 +357,16 @@ impl Language {
             Self::Json
             | Self::Yaml
             | Self::Toml
+            | Self::Xml
             | Self::Ini
             | Self::Csv
             | Self::Tsv
-            | Self::Sql => None,
+            | Self::Sql
+            | Self::Proto
+            | Self::GraphQl
+            | Self::Terraform
+            | Self::Docker
+            | Self::Make => None,
             Self::Markdown | Self::Mdx => None,
         }
     }

@@ -21,12 +21,16 @@ const MAX_NAMES: usize = 100;
 const MAX_SAMPLED: usize = 50;
 
 const LABELS: [&str; 5] = ["name", "title", "id", "uses", "kind"];
+const ATTRIBUTES: [&str; 5] = ["name", "id", "key", "include", "update"];
+const ELEMENTS: [&str; 4] = ["artifactId", "name", "id", "title"];
+const MAX_LABELLING: usize = 8;
 
 #[derive(Debug)]
 pub struct Parts {
     tree: Tree,
     language: Language,
     positions: Vec<usize>,
+    siblings: Vec<Option<usize>>,
     lines: Vec<usize>,
     roots: usize,
     length: usize,
@@ -43,10 +47,15 @@ impl Parts {
             *count - 1
         };
         let positions = tree.nodes.iter().map(position).collect();
+        let siblings = match language {
+            Language::Xml => siblings(&tree, text),
+            _ => Vec::new(),
+        };
         let breaks = text.bytes().enumerate().filter(|(_, byte)| *byte == b'\n');
         Self {
             language,
             positions,
+            siblings,
             lines: std::iter::once(0)
                 .chain(breaks.map(|(index, _)| index + 1))
                 .collect(),
@@ -89,8 +98,18 @@ impl Parts {
         &self.tree.nodes[index]
     }
 
+    fn is_xml(&self) -> bool {
+        self.language == Language::Xml
+    }
+
+    fn is_item(&self, index: usize) -> bool {
+        let node = self.node(index);
+        let is_listed = |parent: usize| self.node(parent).shape == Shape::List;
+        node.key.is_empty() || (self.is_xml() && node.parent.is_some_and(is_listed))
+    }
+
     fn root(&self) -> Option<usize> {
-        let is_one = self.roots == 1 && self.node(0).key.is_empty();
+        let is_one = self.roots == 1 && (self.is_xml() || self.node(0).key.is_empty());
         is_one.then_some(0)
     }
 
@@ -107,8 +126,13 @@ impl Parts {
     }
 
     fn step(&self, index: usize, text: &str) -> String {
-        self.key(index, text)
-            .unwrap_or_else(|| format!("[{}]", self.positions[index]))
+        let Some(key) = self.key(index, text) else {
+            return format!("[{}]", self.positions[index]);
+        };
+        match self.siblings.get(index) {
+            Some(Some(number)) => format!("{key}[{number}]"),
+            _ => key,
+        }
     }
 
     fn depth(&self, index: usize) -> usize {
@@ -116,6 +140,9 @@ impl Parts {
     }
 
     fn name(&self, index: usize, text: &str) -> String {
+        if self.is_xml() && Some(index) == self.root() {
+            return self.step(index, text);
+        }
         let mut steps = Vec::new();
         let mut current = Some(index);
         while let Some(index) = current.filter(|index| Some(*index) != self.root()) {
@@ -134,7 +161,10 @@ impl Parts {
 
     fn plain_value(&self, index: usize, text: &str) -> Option<String> {
         let node = self.node(index);
-        let value = text[node.value..node.range.end].trim();
+        let mut value = text[node.value..node.range.end].trim();
+        if self.is_xml() {
+            value = value.split('<').next().unwrap_or_default().trim_end();
+        }
         let is_plain = node.shape == Shape::Value
             && !value.is_empty()
             && !value.contains('\n')
@@ -151,6 +181,9 @@ impl Parts {
     }
 
     fn label(&self, index: usize, text: &str) -> Option<String> {
+        if self.is_xml() {
+            return self.element_label(index, text);
+        }
         let node = self.node(index);
         if node.shape != Shape::Map || !node.key.is_empty() {
             return None;
@@ -167,16 +200,34 @@ impl Parts {
         telling.next()
     }
 
+    fn element_label(&self, index: usize, text: &str) -> Option<String> {
+        let node = self.node(index);
+        let attributes = super::xml::attributes(text.get(node.key.end..node.value)?);
+        let ranked = attributes.filter_map(|(name, value)| {
+            let mut wanted = ATTRIBUTES.iter();
+            let rank = wanted.position(|wanted| wanted.eq_ignore_ascii_case(name))?;
+            (!value.trim().is_empty()).then_some((rank, value))
+        });
+        if let Some((_, value)) = ranked.min_by_key(|(rank, _)| *rank) {
+            return Some(on_one_line(value));
+        }
+        let children = self.tree.children(Some(index)).take(MAX_LABELLING);
+        let ranked = children.filter_map(|child| {
+            let tag = &text[self.node(child).key.clone()];
+            let rank = ELEMENTS.iter().position(|wanted| *wanted == tag)?;
+            Some((rank, self.plain_value(child, text)?))
+        });
+        let first = ranked.min_by_key(|(rank, _)| *rank);
+        first.map(|(_, value)| value)
+    }
+
     pub fn symbols(&self, text: &str) -> Vec<Symbol> {
         let outermost: Vec<usize> = self.tree.children(self.root()).collect();
         let whole = self.weight(&(0..self.length));
         let allowed = (whole / LINES_PER_ENTRY).clamp(MIN_ENTRIES, MAX_ENTRIES);
         let mut listed = vec![false; self.tree.nodes.len()];
         let min = MIN_LINES.max(whole / MIN_SHARE);
-        if outermost
-            .iter()
-            .any(|index| self.node(*index).key.is_empty())
-        {
+        if outermost.iter().any(|index| self.is_item(*index)) {
             for index in self.items_worth_listing(&outermost, min, text) {
                 listed[index] = true;
             }
@@ -188,6 +239,10 @@ impl Parts {
         let mut symbols = Vec::new();
         let mut together: Vec<usize> = Vec::new();
         let mut items: HashMap<Option<usize>, String> = HashMap::new();
+        if let Some(root) = self.root().filter(|_| self.is_xml()) {
+            listed[root] = false;
+            symbols.push(self.entry(root, 0, &listed, &mut items, text));
+        }
         for &index in &outermost {
             if !listed[index] {
                 together.push(index);
@@ -338,18 +393,20 @@ impl Parts {
     fn joint(&self, together: &[usize], text: &str) -> Option<Symbol> {
         let (first, last) = (*together.first()?, *together.last()?);
         let range = self.node(first).range.start..self.node(last).range.end;
-        let is_items = self.node(first).key.is_empty();
+        let is_items = self.is_item(first);
         let signature = if is_items {
             self.items(together.iter().copied(), together.len(), text)
         } else {
             match shorten(together.iter().map(|index| self.step(*index, text))) {
-                (names, true) => format!("{names} | {} keys", together.len()),
+                (names, true) => format!("{names} | {} {}s", together.len(), self.noun()),
                 (names, false) => names,
             }
         };
         let is_one = together.len() == 1;
         Some(Symbol {
             kind: match (is_items, is_one) {
+                (_, true) if self.is_xml() => Kind::Element,
+                (_, false) if self.is_xml() => Kind::Elements,
                 (true, true) => Kind::Item,
                 (true, false) => Kind::Items,
                 (false, true) => Kind::Key,
@@ -377,8 +434,9 @@ impl Parts {
         let mut children = self.tree.children(Some(index));
         let is_complete = self.node(index).count > 0 && children.all(|child| listed[child]);
         let described = self.described(index, text);
-        let is_known = node.key.is_empty() && items.get(&node.parent) == Some(&described);
-        if node.key.is_empty() {
+        let is_item = self.is_item(index);
+        let is_known = is_item && items.get(&node.parent) == Some(&described);
+        if is_item {
             items.insert(node.parent, described.clone());
         }
         let what = if is_complete || is_known {
@@ -399,7 +457,9 @@ impl Parts {
     fn symbol(&self, index: usize, range: Range<usize>, signature: String, text: &str) -> Symbol {
         let lines = self.lines_of(&range);
         Symbol {
-            kind: if self.node(index).key.is_empty() {
+            kind: if self.is_xml() {
+                Kind::Element
+            } else if self.node(index).key.is_empty() {
                 Kind::Item
             } else {
                 Kind::Key
@@ -425,6 +485,7 @@ impl Parts {
             above.is_some_and(|above| match self.language {
                 Language::Json => above.starts_with("//"),
                 Language::Ini => above.starts_with(['#', ';', '!']),
+                Language::Xml => above.starts_with("<!--") && above.trim_end().ends_with("-->"),
                 _ => above.starts_with('#') && !above.starts_with("#!"),
             })
         };
@@ -432,10 +493,16 @@ impl Parts {
         above.last().unwrap_or(line)
     }
 
+    fn noun(&self) -> &'static str {
+        if self.is_xml() { "element" } else { "key" }
+    }
+
     fn count(&self, index: usize) -> String {
         let node = self.node(index);
         let what = match node.shape {
-            Shape::Map => "key",
+            Shape::Value if self.is_xml() && text_is_none(node) => return "empty".to_owned(),
+            Shape::Map => self.noun(),
+            Shape::List if self.is_xml() => "element",
             Shape::List => "item",
             Shape::Value => return "text".to_owned(),
         };
@@ -446,6 +513,10 @@ impl Parts {
     fn described(&self, index: usize, text: &str) -> String {
         let node = self.node(index);
         match node.shape {
+            Shape::Map if self.is_xml() => {
+                let (names, _) = shorten(self.tags(index, text).into_iter());
+                format!("{}: {names}", self.count(index))
+            }
             Shape::Map if node.count > 0 => {
                 let children = self.tree.children(Some(index));
                 let (names, _) = shorten(children.map(|child| self.step(child, text)));
@@ -456,10 +527,37 @@ impl Parts {
         }
     }
 
+    fn tags(&self, index: usize, text: &str) -> Vec<String> {
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        let mut known: HashMap<String, usize> = HashMap::new();
+        for child in self.tree.children(Some(index)) {
+            let Some(tag) = self.key(child, text) else {
+                continue;
+            };
+            let next = counts.len();
+            let at = *known.entry(tag.clone()).or_insert(next);
+            if at == next {
+                counts.push((tag, 0));
+            }
+            counts[at].1 += 1;
+        }
+        let names = counts.into_iter().map(|(tag, count)| match count {
+            1 => tag,
+            count => format!("{count} {tag}"),
+        });
+        names.collect()
+    }
+
     fn items(&self, items: impl Iterator<Item = usize>, count: usize, text: &str) -> String {
         let mut keys: Vec<String> = Vec::new();
         let mut labels: Vec<String> = Vec::new();
+        let mut noun = "item".to_owned();
         for item in items.take(MAX_SAMPLED) {
+            if self.is_xml() {
+                noun = self.key(item, text).unwrap_or_default();
+                labels.extend(self.label(item, text));
+                continue;
+            }
             if self.node(item).shape != Shape::Map {
                 continue;
             }
@@ -471,7 +569,8 @@ impl Parts {
             }
             labels.extend(self.label(item, text));
         }
-        let mut described = format!("{count} item{}", if count == 1 { "" } else { "s" });
+        let plural = if count == 1 || self.is_xml() { "" } else { "s" };
+        let mut described = format!("{count} {noun}{plural}");
         if !keys.is_empty() {
             described += &format!(" with {}", shorten(keys.into_iter()).0);
         }
@@ -521,7 +620,7 @@ impl Parts {
     }
 
     fn rank(&self, index: usize, query: &Query, text: &str) -> Option<usize> {
-        let key = self.key(index, text);
+        let key = self.key(index, text).filter(|_| !self.is_xml());
         if let Some(key) = &key {
             let key = normal(key).to_lowercase();
             let is_end = query
@@ -556,9 +655,17 @@ impl Parts {
         let mut by_label = false;
         let mut needs_dot = false;
         while !rest.is_empty() {
-            let index = current.filter(|index| Some(*index) != self.root())?;
+            let index = current.filter(|index| self.is_xml() || Some(*index) != self.root())?;
             if needs_dot {
                 rest = rest.strip_suffix('.')?;
+            }
+            if self.is_xml() {
+                let (before, is_label) = self.before_element(index, rest, normal, text)?;
+                rest = before;
+                by_label |= is_label;
+                needs_dot = true;
+                current = self.node(index).parent;
+                continue;
             }
             let step = normal(&self.step(index, text));
             if let Some(before) = rest.strip_suffix(step.as_str()) {
@@ -586,13 +693,41 @@ impl Parts {
         Some(Fit { is_whole, by_label })
     }
 
+    fn before_element<'q>(
+        &self,
+        index: usize,
+        path: &'q str,
+        normal: impl Fn(&str) -> String,
+        text: &str,
+    ) -> Option<(&'q str, bool)> {
+        let before = |step: &str| {
+            let before = path.strip_suffix(normal(step).as_str())?;
+            let is_fine = !step.is_empty() && (before.is_empty() || before.ends_with('.'));
+            is_fine.then_some(before)
+        };
+        let own = before(&self.step(index, text));
+        let own = own.or_else(|| before(&self.key(index, text)?));
+        if let Some(own) = own {
+            return Some((own, false));
+        }
+        let label = self.label(index, text)?;
+        let short = label.rsplit(['/', '.', ' ']).next().unwrap_or_default();
+        let found = before(&label).or_else(|| before(short))?;
+        Some((found, true))
+    }
+
     pub fn similar(&self, text: &str, name: &str, count: usize) -> Vec<String> {
         let query = Query::new(name);
         let last = query.path.rsplit(['.', '[']).next().unwrap_or_default();
         let mut steps: Vec<(String, usize)> = Vec::new();
         let mut known = std::collections::HashSet::new();
         for index in 0..self.tree.nodes.len() {
-            if let Some(name) = self.key(index, text).or_else(|| self.label(index, text))
+            let label = || self.label(index, text);
+            let name = match self.is_xml() {
+                true => label().or_else(|| self.key(index, text)),
+                false => self.key(index, text).or_else(label),
+            };
+            if let Some(name) = name
                 && known.insert(name.clone())
             {
                 steps.push((name, index));
@@ -604,6 +739,27 @@ impl Parts {
         let found = closest.into_iter().filter_map(index_of);
         found.map(|(_, index)| self.name(*index, text)).collect()
     }
+}
+
+fn siblings(tree: &Tree, text: &str) -> Vec<Option<usize>> {
+    let mut counts: HashMap<(Option<usize>, &str), usize> = HashMap::new();
+    let mut numbers = Vec::with_capacity(tree.nodes.len());
+    for node in &tree.nodes {
+        let count = counts
+            .entry((node.parent, &text[node.key.clone()]))
+            .or_default();
+        numbers.push(*count);
+        *count += 1;
+    }
+    let numbers = tree.nodes.iter().zip(numbers).map(|(node, number)| {
+        let count = counts.get(&(node.parent, &text[node.key.clone()]));
+        count.is_some_and(|count| *count > 1).then_some(number)
+    });
+    numbers.collect()
+}
+
+fn text_is_none(node: &Node) -> bool {
+    node.range.end <= node.value
 }
 
 #[derive(Debug, Clone, Copy)]

@@ -10,6 +10,7 @@ ard symbol src/a.rs open_file -N    # only the code, without line numbers
 ard symbol README.md Installing     # a section of a document
 ard symbol ci.yml 'jobs.test.steps[1]'   # a part of a file with data
 ard symbol schema.sql users         # a table, a view or a function in SQL
+ard symbol infra var.region         # a block of Terraform, by its reference
 ard symbol data.csv name price      # these columns of all rows
 ard symbol data.csv kind=new name   # the names in the rows whose kind is new
 ard symbol data.csv:57              # the row in line 57, as 'column: value'
@@ -44,13 +45,17 @@ same, put `.` before the names.
 - In SQL, `ard symbol users` finds `CREATE TABLE app."Users"` as well: case does not matter, and neither do
   quotes. `see also:` gives the `ALTER TABLE` and the rows of that table, also in other files. If code has the
   name, too, the code is printed, and `see also:` gives the place in SQL.
+- Protobuf, GraphQL, Terraform, Dockerfiles and Makefiles come after code in the same way. In Terraform, NAME
+  is written like a reference: `aws_vpc.this`, `var.region`.
+- In XML, NAME is a path of elements or its end, and the `name`, `id`, `key`, `Include` or `artifactId` of an
+  element can stand for it: `ard symbol pom.xml dependencies.junit`, `ard symbol strings.xml app_name`.
 - In a JSON, YAML, TOML, `.ini`, `.properties` or `.env` file, NAME is a key or a path such as `jobs.test.steps[2]`, or
   its end. A whole path wins over the end of a longer one. Items are numbered from 0, and go
   by their name, title or id as well, as in `ard symbol Cargo.lock serde.version`. A key with
   slashes goes by its end, too: `ard symbol package-lock.json lodash`. Paths of `jq` and
   JSONPath work: `.jobs.test`, `$.jobs.test`, `.scripts["build:prod"]`. In YAML with several
   documents and in JSON Lines, `[1]::spec` is in the second one. Directories are not searched
-  for keys.
+  for keys and elements.
 
 ## Columns and rows
 

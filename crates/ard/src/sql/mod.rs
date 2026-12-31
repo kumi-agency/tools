@@ -7,19 +7,15 @@ use std::ops::Range;
 use crate::budget::elide_middle;
 use crate::errors::{Lines, Unparsed};
 use crate::reader::{on_one_line, plural};
+use crate::source::{Source, list};
 use crate::syntax::{Kind, Symbol};
 
 use statement::{Scanner, Statement, What};
 
 const MAX_NAME: usize = 60;
-const MAX_NAMES: usize = 160;
 const MAX_TEXT: usize = 100;
+const COMMENTS: [&str; 1] = ["--"];
 const FIRST_WORDS: [&str; 3] = ["ALTER", "CREATE", "DROP"];
-
-struct Source<'a> {
-    text: &'a str,
-    lines: Vec<usize>,
-}
 
 #[derive(Default)]
 struct Run {
@@ -74,7 +70,7 @@ pub fn symbols(text: &str) -> (Vec<Symbol>, Unparsed) {
 impl Run {
     fn add(&mut self, source: &Source, statement: &Statement) {
         let lines = Lines {
-            start: source.above(statement.range.start),
+            start: source.above(statement.range.start, &COMMENTS),
             end: source.last_line(&statement.range),
         };
         match &mut self.lines {
@@ -136,61 +132,7 @@ impl Run {
     }
 }
 
-fn list(names: impl Iterator<Item = String>, total: usize) -> String {
-    let mut line = String::new();
-    for (index, name) in names.enumerate() {
-        let between = if line.is_empty() { "" } else { ", " };
-        if !line.is_empty() && line.chars().count() + name.chars().count() > MAX_NAMES {
-            return format!("{line}, +{}", total - index);
-        }
-        line += between;
-        line += &name;
-    }
-    line
-}
-
-impl<'a> Source<'a> {
-    fn new(text: &'a str) -> Self {
-        let breaks = text.match_indices('\n').map(|(at, _)| at + 1);
-        Self {
-            text,
-            lines: std::iter::once(0).chain(breaks).collect(),
-        }
-    }
-
-    fn line_of(&self, at: usize) -> usize {
-        self.lines.partition_point(|start| *start <= at)
-    }
-
-    fn last_line(&self, range: &Range<usize>) -> usize {
-        self.line_of(range.end.max(range.start + 1) - 1)
-    }
-
-    fn line(&self, line: usize) -> &'a str {
-        let end = self.lines.get(line).copied().unwrap_or(self.text.len());
-        self.text[self.lines[line - 1]..end].trim()
-    }
-
-    fn above(&self, at: usize) -> usize {
-        let own = self.line_of(at);
-        let mut line = own;
-        while line > 1 {
-            let above = self.line(line - 1);
-            if above.starts_with("--") {
-                line -= 1;
-            } else if above.ends_with("*/") && !above.contains("/*!") {
-                let mut start = (1..line).rev().take(200);
-                match start.find(|start| self.line(*start).starts_with("/*")) {
-                    Some(start) => line = start,
-                    None => return line,
-                }
-            } else {
-                return line;
-            }
-        }
-        line
-    }
-
+impl Source<'_> {
     fn named(&self, start: usize, own: usize) -> Option<String> {
         let mut above = (start..own).map(|line| self.line(line));
         above.find_map(|line| {
@@ -345,7 +287,7 @@ impl<'a> Source<'a> {
     }
 
     fn symbol(&self, statement: &Statement) -> Symbol {
-        let start = self.above(statement.range.start);
+        let start = self.above(statement.range.start, &COMMENTS);
         let own = self.line_of(statement.range.start);
         let (signature, signature_range) = self.signature(statement);
         let (kind, name) = match statement.what {
@@ -372,7 +314,7 @@ impl<'a> Source<'a> {
             Symbol {
                 kind: member.kind,
                 name: format!("{}::{}", around.name, self.part(&member.name)),
-                start: self.above(member.range.start),
+                start: self.above(member.range.start, &COMMENTS),
                 end: self.last_line(&member.range),
                 depth: 1,
                 signature: self.collapsed(header.clone()),

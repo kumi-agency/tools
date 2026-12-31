@@ -43,7 +43,7 @@ impl Names {
         let mut code_end = 0;
         for (index, symbol) in symbols.iter().enumerate() {
             let is_local = symbol.start <= code_end && symbol.depth > 0;
-            if symbol.kind == Kind::Block || is_local {
+            if symbol.kind == Kind::Block || symbol.name.is_empty() || is_local {
                 continue;
             }
             let is_trait_impl = symbol.kind == Kind::Impl && symbol.name.contains(' ');
@@ -93,7 +93,11 @@ impl Names {
                 None => add(owner, None, rank, lines),
                 Some(member) if member.contains("::") => continue,
                 Some(member) => {
-                    let owner_rank = if owner == stem { LIKE_FILE } else { CODE };
+                    let owner_rank = match rank {
+                        CONSTANT if language == Language::Terraform => CONSTANT,
+                        _ if owner == stem => LIKE_FILE,
+                        _ => CODE,
+                    };
                     let outside = if symbol.depth == 0 { lines } else { 0 };
                     let owner_index = add(owner, None, owner_rank, outside);
                     let is_plain = matches!(symbol.kind, Kind::Constructor | Kind::Destructor);

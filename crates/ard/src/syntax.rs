@@ -49,46 +49,66 @@ kinds! {
     Column "column",
     Columns "columns",
     Concept "concept",
+    Config "config",
     Const "const",
     Constructor "constructor",
     Cte "cte",
+    Data "data",
     Delegate "delegate",
     Destructor "destructor",
+    Directive "directive",
+    Element "element",
+    Elements "elements",
     Enum "enum",
     Event "event",
     Extension "extension",
+    Field "field",
+    Fragment "fragment",
     Function "function",
     Impl "impl",
     Index "index",
     Indexer "indexer",
+    Input "input",
     Interface "interface",
     Item "item",
     Items "items",
     Key "key",
     Keys "keys",
     Macro "macro",
+    Message "message",
     Method "method",
     Module "module",
+    Mutation "mutation",
     Namespace "namespace",
     Object "object",
     Operator "operator",
+    Output "output",
     Package "package",
     Policy "policy",
     Procedure "procedure",
     Property "property",
     Protocol "protocol",
+    Provider "provider",
     Query "query",
     Record "record",
+    Resource "resource",
     Row "row",
     Rows "rows",
+    Rpc "rpc",
+    Scalar "scalar",
     Schema "schema",
     Section "section",
     Sequence "sequence",
+    Service "service",
+    Stage "stage",
     Statement "statement",
     Statements "statements",
     Static "static",
+    Step "step",
     Struct "struct",
+    Subscription "subscription",
     Table "table",
+    Target "target",
     Trait "trait",
     Trigger "trigger",
     Type "type",
@@ -123,7 +143,10 @@ impl Kind {
     }
 
     pub(crate) fn is_data(self) -> bool {
-        matches!(self, Self::Item | Self::Items | Self::Key | Self::Keys)
+        matches!(
+            self,
+            Self::Element | Self::Elements | Self::Item | Self::Items | Self::Key | Self::Keys
+        )
     }
 
     pub(crate) fn is_code(self) -> bool {
@@ -342,8 +365,13 @@ fn symbols_of(text: &str, language: Language) -> (Structure, Vec<Symbol>) {
         let symbols = parts.symbols(text);
         return (Structure::Data(parts), symbols);
     }
-    if language == Language::Sql {
-        let (symbols, unparsed) = crate::sql::symbols(text);
+    if language.is_secondary() {
+        let (symbols, unparsed) = match language {
+            Language::Sql => crate::sql::symbols(text),
+            Language::Docker => crate::docker::symbols(text),
+            Language::Make => crate::make::symbols(text),
+            _ => crate::braces::symbols(text, language),
+        };
         return (Structure::Plain(unparsed), symbols);
     }
     #[cfg(feature = "markdown")]
