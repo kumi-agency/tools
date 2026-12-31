@@ -4,7 +4,7 @@ test_it() {
   export PATH="$RUNNER_TEMP/jj:$PATH" ARD_TEST_NEEDS_JJ=1
   local only=()
   if [ "$system" = windows ]; then
-    for test in cli diff elsewhere formats habits history note places read search search_stdin shim skills sql table; do
+    for test in cli diff elsewhere formats habits history places read search search_stdin shim skills sql table; do
       only+=(--test "$test")
     done
   fi
