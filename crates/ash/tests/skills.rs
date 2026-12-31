@@ -65,7 +65,7 @@ fn the_skill_of_the_program_leads_to_the_others() {
 fn all_tools_share_the_text_about_their_work() {
     let part = include_str!("../../ard/src/guide/together.md");
     let workspace = Workspace::new();
-    for tool in ["ash", "ard", "aed"] {
+    for tool in [env!("CARGO_BIN_EXE_ash"), "ard", "aed"] {
         let mut command = std::process::Command::new(tool);
         command
             .args(["skills", "rules"])

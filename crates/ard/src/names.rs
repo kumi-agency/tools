@@ -121,12 +121,20 @@ pub fn named(path: &str) -> Cow<'_, str> {
 
 fn without_revision(path: &str) -> Cow<'_, str> {
     let used = USED.lock().unwrap_or_else(PoisonError::into_inner);
+    let slashed_path = slashed(path);
     let found = used.iter().find_map(|(dir, name)| {
-        let rest = path.strip_prefix(&**dir)?;
-        let is_below = rest.is_empty() || rest.starts_with(['/', '\\', ':']);
-        is_below.then(|| name.clone() + &rest.replacen('\\', "/", 1))
+        let rest = slashed_path.strip_prefix(&*slashed(dir))?;
+        let is_below = rest.is_empty() || rest.starts_with(['/', ':']);
+        is_below.then(|| format!("{name}{rest}"))
     });
     found.map_or(Cow::Borrowed(path), Cow::Owned)
+}
+
+fn slashed(path: &str) -> Cow<'_, str> {
+    match cfg!(windows) {
+        true => Cow::Owned(path.replace('\\', "/")),
+        false => Cow::Borrowed(path),
+    }
 }
 
 pub fn named_arg(arg: &OsStr) -> Cow<'_, OsStr> {
@@ -140,9 +148,12 @@ pub fn in_message(message: &str) -> String {
     let used = USED.lock().unwrap_or_else(PoisonError::into_inner);
     let mut message = message.to_owned();
     for (dir, name) in used.iter() {
-        for separator in ['/', '\\', '\'', ':'] {
-            let to = if separator == '\\' { '/' } else { separator };
-            message = message.replace(&format!("{dir}{separator}"), &format!("{name}{to}"));
+        let with_slashes = slashed(dir);
+        for dir in [&**dir, &*with_slashes] {
+            for separator in ['/', '\\', '\'', ':'] {
+                let to = if separator == '\\' { '/' } else { separator };
+                message = message.replace(&format!("{dir}{separator}"), &format!("{name}{to}"));
+            }
         }
     }
     message
@@ -526,6 +537,27 @@ mod tests {
             let found = split(OsStr::new(arg));
             let expected = expected.map(|(name, rest)| (name, OsStr::new(rest)));
             assert_eq!(found, expected, "{arg}");
+        }
+    }
+
+    #[test]
+    fn a_path_in_a_directory_with_a_name_is_told_by_the_name() {
+        let dir = if cfg!(windows) { r"D:\x\lib" } else { "/x/lib" };
+        use_name(&Bound {
+            name: "lib".into(),
+            dir: dir.into(),
+            in_ash: false,
+        });
+        let slashes = slashed(dir).into_owned();
+        for dir in [dir, &slashes] {
+            assert_eq!(named(dir), "@lib");
+            assert_eq!(named(&format!("{dir}/src/a.py:3")), "@lib/src/a.py:3");
+            assert_eq!(named(&format!("HEAD~1:{dir}/a.py")), "HEAD~1:@lib/a.py");
+            assert_eq!(named(&format!("{dir}rary/a.py")), format!("{dir}rary/a.py"));
+            assert_eq!(in_message(&format!("no '{dir}/a.py'")), "no '@lib/a.py'");
+        }
+        if cfg!(windows) {
+            assert_eq!(named(r"D:/x/lib\src\a.py"), "@lib/src/a.py");
         }
     }
 }
