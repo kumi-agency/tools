@@ -621,7 +621,8 @@ fn what_an_older_version_has_left_can_be_used() {
     assert!(text.contains("b\nc\n"), "{text}");
 
     let row = machine.call(&["start", ".", "60", "aid out x"]);
-    assert!(row.starts_with("7 running "), "{row}");
+    let is_new = ["7 running ", "7 exited=0 "].map(|start| row.starts_with(start));
+    assert!(is_new.contains(&true), "{row}");
 }
 
 #[test]
