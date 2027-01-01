@@ -101,6 +101,7 @@ pub enum Op {
     },
     Append(Body),
     Create(Body),
+    Write(Body),
     Section {
         scope: Option<Scope>,
         level: usize,
@@ -131,6 +132,7 @@ impl Op {
             Self::Move { .. } => "move",
             Self::Append(..) => "append",
             Self::Create(..) => "create",
+            Self::Write(..) => "write",
             Self::Section { .. } => "section",
             Self::Json(..) => "json",
             Self::Xcstrings { .. } => "xcstrings",
@@ -145,7 +147,8 @@ impl Op {
             | Self::Before(_, new)
             | Self::After(_, new)
             | Self::Append(new)
-            | Self::Create(new) => Some(new),
+            | Self::Create(new)
+            | Self::Write(new) => Some(new),
             Self::Block { new, .. }
             | Self::Lines { new, .. }
             | Self::Symbol { new, .. }

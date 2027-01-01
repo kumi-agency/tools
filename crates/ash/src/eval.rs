@@ -1,9 +1,10 @@
 mod host;
+pub mod kept;
 mod names;
 mod tools;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -28,11 +29,14 @@ use crate::targets::Place;
 
 pub use host::Command;
 use host::{Answer, Failure, Host, Message, Op};
+use kept::Journal;
 use tools::Scope;
 
 const MAX_STACK: usize = 1 << 20;
 const MAX_CONSOLE: usize = 16 << 20;
 const MAX_FRAMES: usize = 5;
+const MAX_MISSED: usize = 5;
+const MAX_SOURCE: usize = 160;
 
 pub struct Script {
     pub code: String,
@@ -70,6 +74,9 @@ pub struct Outcome {
     pub stopped: Vec<Command>,
     pub left: Vec<Command>,
     pub notes: Vec<String>,
+    pub changed: BTreeMap<String, (u64, u64)>,
+    pub wanted_edit: Option<String>,
+    pub reused: Vec<u64>,
     pub printed: u64,
 }
 
@@ -77,6 +84,7 @@ struct Shared {
     host: Option<Host>,
     console: String,
     is_console_cut: bool,
+    remarks: Vec<String>,
     waiting: HashMap<Op, Waiting>,
     unhandled: Vec<(Persistent<Value<'static>>, Persistent<Value<'static>>)>,
 }
@@ -87,7 +95,12 @@ struct Waiting {
     error: Persistent<Object<'static>>,
 }
 
-pub fn run(script: &Script, session: Session, config: &Config) -> Result<Outcome, Error> {
+pub fn run(
+    script: &Script,
+    session: Session,
+    config: &Config,
+    journal: Journal,
+) -> Result<Outcome, Error> {
     let failed = |error| Error::io(format!("cannot start the JavaScript engine: {error}"));
     let current = Place {
         dir: script.current.clone().into(),
@@ -119,17 +132,21 @@ pub fn run(script: &Script, session: Session, config: &Config) -> Result<Outcome
         move || limits.is_over()
     })));
     let shared = Rc::new(RefCell::new(Shared {
-        host: Some(Host::new(
-            session,
-            script.current.clone(),
-            script.place.clone(),
-            config.clone(),
-            script.job_timeout,
-            scope,
-            sender,
-        )),
+        host: Some(
+            Host::new(
+                session,
+                script.current.clone(),
+                script.place.clone(),
+                config.clone(),
+                script.job_timeout,
+                scope,
+                sender,
+            )
+            .going_on(journal),
+        ),
         console: String::new(),
         is_console_cut: false,
+        remarks: Vec::new(),
         waiting: HashMap::new(),
         unhandled: Vec::new(),
     }));
@@ -163,7 +180,11 @@ pub fn run(script: &Script, session: Session, config: &Config) -> Result<Outcome
 
     std::mem::forget((context, runtime));
     let host = shared.borrow_mut().host.take();
-    let host = host.expect("nobody else takes it");
+    let mut host = host.expect("nobody else takes it");
+    let changed = std::mem::take(&mut host.changed);
+    let wanted_edit = host.wanted_edit.take();
+    let reused = std::mem::take(&mut host.journal.reused);
+    let warnings = std::mem::take(&mut host.warnings);
     let (secrets, printed) = (host.secrets.clone(), host.printed);
     let (stopped, left) = host.end(&messages);
     let mut shared = shared.borrow_mut();
@@ -173,7 +194,14 @@ pub fn run(script: &Script, session: Session, config: &Config) -> Result<Outcome
         is_console_cut: shared.is_console_cut,
         stopped,
         left,
-        notes: secrets.problems().collect(),
+        notes: {
+            let remarks = std::mem::take(&mut shared.remarks);
+            let notes = secrets.problems().chain(remarks).chain(warnings);
+            notes.collect()
+        },
+        changed,
+        wanted_edit,
+        reused,
         printed,
     };
     Ok(match secrets.is_empty() {
@@ -307,6 +335,14 @@ impl<'js> Engine<'_, 'js> {
                 shared.is_console_cut = true;
             }
         };
+        let shared = Rc::clone(self.shared);
+        let note = move |text: String| {
+            let remarks = &mut shared.borrow_mut().remarks;
+            if remarks.len() < MAX_MISSED && !remarks.contains(&text) {
+                remarks.push(text);
+            }
+        };
+        let here = self.script.place.dir.shown().into_owned();
         let mut options = EvalOptions::default();
         options.filename = Some("ash".to_owned());
         let prelude: Function = self
@@ -315,6 +351,8 @@ impl<'js> Engine<'_, 'js> {
         prelude.call((
             Function::new(self.ctx.clone(), call)?,
             Function::new(self.ctx.clone(), print)?,
+            Function::new(self.ctx.clone(), note)?,
+            here,
         ))
     }
 
@@ -411,9 +449,25 @@ impl<'js> Engine<'_, 'js> {
         let stack = text("stack").unwrap_or_default();
         let frames = stack.lines().filter_map(|frame| self.frame(frame));
         let frames: String = frames.take(MAX_FRAMES).collect();
+        let source = frames.lines().nth(1).and_then(|frame| self.source(frame));
+        let frames = match (source, frames.match_indices('\n').nth(1)) {
+            (None, _) => frames,
+            (Some(source), None) => format!("{frames}: {source}"),
+            (Some(source), Some((end, _))) => {
+                format!("{}: {source}{}", &frames[..end], &frames[end..])
+            }
+        };
         let hint = hint(&message).map_or(String::new(), |hint| format!("\n{hint}"));
         let message = format!("{name}: {message}{frames}{hint}");
         End::Failed(Error::new(ErrorCode::ScriptException, message))
+    }
+
+    fn source(&self, frame: &str) -> Option<String> {
+        let (_, place) = frame.rsplit_once(&format!("{}:", self.script.name))?;
+        let (line, _) = place.split_once(':')?;
+        let line = line.parse::<usize>().ok()?.checked_sub(1)?;
+        let text = self.script.code.lines().nth(line)?.trim();
+        Some(crate::fold::cut(text, MAX_SOURCE)).filter(|text| !text.is_empty())
     }
 
     fn frame(&self, frame: &str) -> Option<String> {

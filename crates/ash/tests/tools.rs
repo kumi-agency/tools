@@ -70,7 +70,7 @@ fn thrown(workspace: &Workspace, options: &[&str], call: &str) -> Value {
 #[test]
 fn a_failure_is_found_and_fixed_in_two_calls() {
     let workspace = package();
-    let skill = workspace.run(&["skills", "eval"]).out;
+    let skill = workspace.run(&["skills", "code"]).out;
     let example = |start: &str, end: &str| {
         let rest = skill
             .split(start)
@@ -80,29 +80,32 @@ fn a_failure_is_found_and_fixed_in_two_calls() {
     };
     let find = example("\n## Find, change, test\n", "\n```\n");
     let find = find.split("```js\n").nth(1).unwrap();
-    let found = returned(&script(&workspace, &[], find));
-    let file = found["at"]["file"].as_str().unwrap();
-    assert_eq!(file.replace('\\', "/"), "src/lib.rs");
-    let text = found["at"]["text"].as_str().unwrap();
-    assert!(text.contains("panicked"), "{found}");
-    assert_eq!(found["failedTests"][0]["name"], "full", "{found}");
-    let lines = found["lines"].as_array().unwrap();
-    assert!(lines.iter().any(|line| line == "    n > max"), "{found}");
+    let output = script(&workspace, &[], find);
+    assert_eq!(output.exit, 0, "{output:?}");
+    let found = output.out.replace('\\', "/");
+    assert!(found.starts_with("#1 exit 101"), "{found}");
+    assert!(found.contains("\n  full\n  src/lib.rs:"), "{found}");
+    assert!(found.contains("\n    n > max\n"), "{found}");
 
     let fix = example("ash eval --edit src/lib.rs - <<'EOF'\n", "\nEOF\n");
-    let done = returned(&script(&workspace, &["--edit", "src/lib.rs"], &fix));
-    assert_eq!((&done["code"], &done["errors"]), (&json!(0), &json!([])));
-    let diff = done["diffs"][0].as_str().unwrap();
-    assert!(diff.contains("\n+    n >= max"), "{diff}");
+    let output = script(&workspace, &["--edit", "src/lib.rs"], &fix);
+    assert_eq!(output.exit, 0, "{output:?}");
+    assert!(output.out.contains("\n+    n >= max"), "{output:?}");
+    assert!(output.out.contains(" exit 0"), "{output:?}");
+    assert!(output.error.contains("[ash] changed: src/lib.rs +1 -1\n"));
     assert!(workspace.text("src/lib.rs").contains("n >= max"));
 }
 
 #[test]
 fn what_a_tool_reports_is_thrown() {
     let workspace = package();
-    let error = thrown(&workspace, &[], "ash.ard(['symbol', 'no_such_name'])");
+    let error = thrown(
+        &workspace,
+        &[],
+        "ash.ard(['symbol', 'src', 'no_such_name'])",
+    );
     assert_eq!(error["code"], "not_found");
-    assert_eq!(error["message"], "ard: no symbol 'no_such_name' in '.'");
+    assert_eq!(error["message"], "ard: no symbol 'no_such_name' in 'src'");
     assert!(error["logPath"].is_string());
 
     let call = "ash.aed(['apply', 'src/lib.rs'], { input: '@@ replace\\nn == max\\n@@ with\\nx' })";
@@ -197,7 +200,7 @@ fn only_files_that_were_named_change() {
     assert_eq!(error["code"], "edit");
     let message = error["message"].as_str().unwrap();
     assert!(
-        message.ends_with("as in: ash eval --edit src/lib.rs -"),
+        message.ends_with("names; add --edit src/lib.rs"),
         "{message}"
     );
 

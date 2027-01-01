@@ -29,10 +29,10 @@ impl Tool {
         }
     }
 
-    fn version(self) -> &'static str {
-        match self {
-            Self::Ard => "0.1.0",
-            Self::Aed => "0.1.0",
+    fn version(self, command: &str) -> &'static str {
+        match (self, command) {
+            (Self::Ard, "parse") | (Self::Aed, "write") => "0.5.0",
+            _ => "0.1.0",
         }
     }
 
@@ -54,9 +54,16 @@ impl Tool {
         words.into()
     }
 
-    pub fn answer(self, target: &Target, place: &Place, scope: &Scope) -> Result<String, Failure> {
+    pub fn answer(
+        self,
+        command: &str,
+        target: &Target,
+        place: &Place,
+        scope: &Scope,
+    ) -> Result<String, Failure> {
         let name = self.name();
-        let needs = format!("ash.{name} needs {name} {} or newer", self.version());
+        let version = self.version(command);
+        let needs = format!("ash.{name} needs {name} {version} or newer");
         let failure = |code, message: String| Failure {
             log: Some(target.log.clone()),
             ..Failure::from(Error::new(code, message))
@@ -83,6 +90,15 @@ impl Tool {
             let message = format!("{needs}, but the {name} on PATH answers: {said}");
             return Err(failure(ErrorCode::Tool, message));
         };
+        let is_older = match (command, &answer.error) {
+            ("parse", Some(_)) => answer.command == Some("read"),
+            ("write", Some(error)) => error.message.starts_with("unrecognized subcommand"),
+            _ => false,
+        };
+        if is_older {
+            let message = format!("{needs}, and the {name} on PATH is older");
+            return Err(failure(ErrorCode::Tool, message));
+        }
         if let Some(error) = answer.error {
             return Err(Failure {
                 code: error.code,
@@ -116,6 +132,8 @@ fn first_line(log: &Path) -> Option<String> {
 
 #[derive(Deserialize)]
 pub struct Answer<'a> {
+    #[serde(default)]
+    command: Option<&'a str>,
     #[serde(borrow)]
     pub data: Option<&'a RawValue>,
     truncated: bool,
@@ -135,6 +153,17 @@ impl Answer<'_> {
 pub struct Problem {
     pub code: String,
     pub message: String,
+}
+
+pub enum Refused {
+    Edit(String, Failure),
+    Other(Failure),
+}
+
+impl From<Failure> for Refused {
+    fn from(failure: Failure) -> Self {
+        Self::Other(failure)
+    }
 }
 
 pub struct Scope {
@@ -163,8 +192,10 @@ impl Scope {
         })
     }
 
-    pub fn check(&self, words: &[Text], place: &Place) -> Result<(), Failure> {
+    pub fn check(&self, words: &[Text], place: &Place) -> Result<Option<PathBuf>, Refused> {
         let files = changed_by(words);
+        let here = resolve(place.dir.as_path()).unwrap_or_else(|_| place.dir.clone().into());
+        let mut root = here.clone();
         let mut names = Names::new(place);
         for file in &files {
             let is_in_name =
@@ -175,26 +206,29 @@ impl Scope {
             };
             let problem =
                 |problem| Error::new(ErrorCode::Edit, format!("{}: {problem}", file.shown()));
-            let real = resolve(&path).map_err(problem)?;
+            let real = resolve(&path).map_err(problem).map_err(Failure::from)?;
             if self.holds(&real) {
+                while !is_in_name && !real.starts_with(&root) && root.pop() {}
                 continue;
             }
             let shown = self.shown(file.as_path(), &path, &real);
             let option = crate::text::command_line(&["--edit".into(), shown]);
             let message = match self.paths.is_empty() {
                 true => format!(
-                    "ash.aed only changes files that the command line of ash names; add {option}, \
-                     as in: {}",
-                    crate::text::ash(&format!("eval {option} -"))
+                    "a script only changes files that the command line of ash names; add {option}"
                 ),
                 false => format!(
                     "{} is none of the files of --edit, so nothing was changed; add {option}",
                     file.shown()
                 ),
             };
-            return Err(Error::new(ErrorCode::Edit, message).into());
+            return Err(Refused::Edit(
+                option,
+                Error::new(ErrorCode::Edit, message).into(),
+            ));
         }
-        Ok(())
+        let has_root = words.iter().any(|word| word.shown().starts_with("--root"));
+        Ok(Some(root).filter(|root| *root != here && !has_root))
     }
 
     fn shown(&self, given: &Path, path: &Path, real: &Path) -> PathBuf {
@@ -251,9 +285,13 @@ struct Changed {
 
 #[derive(Deserialize)]
 pub struct ChangedFile {
-    path: PathBuf,
+    pub path: PathBuf,
     pub resolved_path: Option<PathBuf>,
-    outcome: String,
+    pub outcome: String,
+    #[serde(default)]
+    pub added: u64,
+    #[serde(default)]
+    pub removed: u64,
 }
 
 fn changed_by(words: &[Text]) -> Vec<Text> {

@@ -24,6 +24,7 @@ Each old text has to be there exactly, and exactly once: `@@ replace all`, `@@ r
 ```sh
 aed replace 'old' 'new' src/a.rs     # one short text
 aed rename old_name new_name src     # a word in all files there; --preview shows it first
+aed write src/a.rs <<'AED'           # the whole content, of a new file or not
 aed diff src/a.rs <<'AED'            # what apply would do, without writing
 aed retry ID src/a.rs <<'AED'        # after a failure: only the correction
 aed undo ID src/a.rs src/b.rs        # take a change back
@@ -34,5 +35,6 @@ aed undo ID src/a.rs src/b.rs        # take a change back
 - If it fails, nothing is written. Run the `aed retry` command that it prints, with only what was wrong.
 - Only files below the current directory can be changed, or those of another one with a name: `@lib/src/a.rs`.
 
-`aed skills COMMAND` prints everything about one: `apply` has all edits, `replace`, `rename`, `diff`, `retry`, `undo`.
+`aed skills COMMAND` prints everything about one: `apply` has all edits, `replace`, `write`, `rename`, `diff`, `retry`,
+`undo`.
 `aed skills rules` has what holds for all: protected files, other repositories, exit codes, options, and work with the other tools.

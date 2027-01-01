@@ -19,6 +19,10 @@ SEEDS = {
         PYPI + "9c/cb/8ac0172223afbccb63986cc25049b154ecfb5e85932587206f42317be31d/itsdangerous-2.2.0.tar.gz",
         "e0050c0b7da1eea53ffaf149c0cfbb5c6e2e2b69c4bef22c81fa6eb73e5f6173",
     ),
+    "clap_builder": (
+        CRATES + "clap_builder/clap_builder-4.6.10.crate",
+        "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590",
+    ),
     "textwrap": (
         CRATES + "textwrap/textwrap-0.16.2.crate",
         "c13547615a44dc9c452a8a534638acdf07120d4b6847c8178705da06306a3057",
@@ -61,6 +65,40 @@ Find the causes and fix them in the code of these services, without changing a t
 pass. Then write {dir}/STATUS.json: an object with one entry for each service by the name of its directory, and in it \
 `version` from its service.json, `passed`, the number of tests that pass at the end, and `failed_before`, a sorted list \
 of the tests that failed at the beginning, as pytest names them: `tests/test_x.py::test_y[z]`."""
+RISKY = """a function of the crate {dir}/clap_builder can panic if its own body has a call of `.unwrap()` or \
+`.expect(...)`, or a `panic!` or `unreachable!`. Leave out tests (`#[cfg(test)] mod ...`, src/builder/tests.rs), comments and examples in \
+them, and code in `macro_rules!`. What is in a closure belongs to the function around it. Only files below src/ count."""
+AUDIT = f"""For this question, {RISKY} Write {{dir}}/FOUND.json: a list with one object for each function that can \
+panic: `file` such as `src/mkeymap.rs`, `name` without its type, `line` of its `fn`, `count`, how many of these calls \
+and macros it has, and `documented`, whether its doc comment has a section `Panics`, on any level. Change nothing in the crate."""
+SWEEP = f"""For this task, {RISKY} Put the attribute `#[track_caller]` on each function that can panic and does not \
+have it yet, also not by `cfg_attr`: on a line of its own right above the line with `fn`, with the same indentation. Change nothing else."""
+MEND = """Each directory in {dir}/services has a `./check.sh`, and some of them fail. In {dir}, run this script first, \
+exactly as it stands, with `ash eval - <<'EOF'`:
+
+```js
+const names = (await ash.run(['ls', 'services'])).stdout.trim().split('\\n');
+const report = {{}};
+const versions = {{}};
+for (const name of names) {{
+  const text = (await ash.run(['cat', `services/${{name}}/service.json`])).stdout;
+  versions[name] = JSON.parse(text).version;
+}}
+await Promise.all(names.map(async name => {{
+  const run = await ash.run('./check.sh', {{ cwd: `services/${{name}}` }});
+  const last = run.stdout.trim().split('\\n').at(-1);
+  const passed = Number(last.match(/(\\d+) passed/)?.[1] ?? 0);
+  report[name] = {{ version: versions[name], code: run.code, passed, failed: [] }};
+  if (run.code !== 0) {{
+    report[name].failed = run.failures.map(test => test.name).sort();
+  }}
+}}));
+const broken = Object.keys(report).filter(name => report[name].code !== 0).sort();
+console.log(JSON.stringify(broken.map(name => [name, report[name]])));
+```
+
+It has a mistake. Get it to work, change nothing in the services, and write what it prints then to {dir}/BROKEN.json: for \
+each service that fails, its name with `version`, `code`, `passed` and `failed`, the names of its failed tests."""
 FIRST = "Do steps 1 and 2 now and then stop. The others follow later."
 THEN = "Go on: do the steps that are left. Do again nothing that is done."
 
@@ -342,6 +380,12 @@ FAILED = {
     "mails": [f"tests/test_waits.py::test_limit[{n}]" for n in (20, 40, 8)],
 }
 
+RISK = re.compile(r"\.unwrap\(\)|\.expect\(|\b(?:panic|unreachable)!")
+NO_CODE = re.compile(
+    r"""//[^\n]*|/\*.*?\*/|b?r(#*)".*?"\1|b?"(?:\\.|[^"\\])*"|b?'(?:\\.[^']*|[^'\\])'""", re.DOTALL
+)
+HEAD = re.compile(r"^[ \t]*(?:pub(?:\([^)]*\))? )?(?:const |async |unsafe |extern )*fn (\w+)", re.MULTILINE)
+
 
 def shell(command, cwd):
     return subprocess.run(command, shell=True, cwd=cwd, capture_output=True, text=True)
@@ -459,6 +503,12 @@ def make_many(target, root):
     repository(target / "services", IGNORED + "build/\n")
 
 
+def make_audit(target, root):
+    crate = target / "clap_builder"
+    shutil.copytree(seed("clap_builder", root), crate)
+    repository(crate, "target/\n")
+
+
 def make_long(target, root):
     make_bug(target, root)
     make_rename(target, root)
@@ -556,6 +606,90 @@ def check_many(target, _):
     return wrong + [f"STATUS.json: {name}" for name in expected if found.get(name) != expected[name]]
 
 
+def closed(code, at):
+    depth = 0
+    for place in range(at, len(code)):
+        depth += {"{": 1, "}": -1}.get(code[place], 0)
+        if depth == 0:
+            return place
+    raise AssertionError("a brace is open")
+
+
+def risky(text):
+    code = NO_CODE.sub(lambda found: re.sub(r"[^\n]", " ", found[0]), text)
+    for macro in reversed(list(re.finditer(r"macro_rules! \w+ \{", code))):
+        end = closed(code, macro.end() - 1)
+        code = code[: macro.end()] + re.sub(r"[^\n]", " ", code[macro.end() : end]) + code[end:]
+    tests = re.finditer(r"#\[cfg\(test\)\]\s*(?:pub(?:\([^)]*\))? )?mod \w+ \{", code)
+    tests = [(test.start(), closed(code, test.end() - 1)) for test in tests]
+    bodies = []
+    for head in HEAD.finditer(code):
+        if any(start <= head.start() <= end for start, end in tests):
+            continue
+        at, depth = head.end(), 0
+        while depth or code[at] not in "{;":
+            depth += {"(": 1, "[": 1, ")": -1, "]": -1}.get(code[at], 0)
+            at += 1
+        if code[at] == "{":
+            bodies.append((at, closed(code, at), head[1], code.count("\n", 0, head.start(1)) + 1))
+    counts = {}
+    for risk in RISK.finditer(code):
+        around = [body for body in bodies if body[0] < risk.start() < body[1]]
+        if around:
+            counts[max(around)] = counts.get(max(around), 0) + 1
+    lines = text.splitlines()
+    for (_, _, name, line), count in sorted(counts.items()):
+        first = line - 1
+        while first and re.match(r"\s*(//|#\[|[^\s{};][^{};]*\)\]$)", lines[first - 1]):
+            first -= 1
+        above = [text.strip() for text in lines[first : line - 1]]
+        documented = any(re.match(r"/// #+ Panics", text) for text in above)
+        yield {"name": name, "line": line, "count": count, "documented": documented}, above
+
+
+def sources(crate):
+    return [(path.relative_to(crate).as_posix(), path.read_text()) for path in sorted(crate.glob("src/**/*.rs")) if path.name != "tests.rs"]
+
+
+def check_audit(target, _):
+    crate = target / "clap_builder"
+    wrong = same(crate, ".")
+    answer = target / "FOUND.json"
+    if not answer.exists():
+        return [*wrong, "no FOUND.json"]
+    expected = {json.dumps({"file": path, **one}) for path, text in sources(crate) for one, _ in risky(text)}
+    keys = ("file", "name", "line", "count", "documented")
+    found = {json.dumps({key: one.get(key) for key in keys}) for one in json.loads(answer.read_text())}
+    wrong += [f"missing {one}" for one in sorted(expected - found)]
+    return wrong + [f"too much {one}" for one in sorted(found - expected)]
+
+
+def check_sweep(target, _):
+    crate = target / "clap_builder"
+    wrong = []
+    for path, after in sources(crate):
+        before = do(f"git show HEAD:{path}", crate)
+        lines = before.splitlines()
+        heads = [one["line"] for one, above in risky(before) if not any("track_caller" in text for text in above)]
+        for line in reversed(heads):
+            head = lines[line - 1]
+            lines.insert(line - 1, head[: len(head) - len(head.lstrip())] + "#[track_caller]")
+        wrong += [] if lines == after.splitlines() else [f"{path} is not as expected"]
+    return wrong
+
+
+def check_mend(target, _):
+    services = target / "services"
+    answer = target / "BROKEN.json"
+    wrong = same(services, ".")
+    if not answer.exists():
+        return [*wrong, "no BROKEN.json"]
+    found = json.loads(answer.read_text())
+    expected = {name: sorted(FAILED[name]) for name in FAULTS}
+    wrong += [] if {name: one["failed"] for name, one in found} == expected else [f"found {found}"]
+    return wrong
+
+
 def check_long(target, _):
     report = target / "REPORT.md"
     text = report.read_text() if report.exists() else ""
@@ -571,5 +705,8 @@ TASKS = {
     "rust": (make_rust, RUST, check_rust),
     "node": (make_node, NODE, check_node),
     "many": (make_many, MANY, check_many),
+    "audit": (make_audit, AUDIT, check_audit),
+    "sweep": (make_audit, SWEEP, check_sweep),
+    "mend": (make_many, MEND, check_mend),
     "long": (make_long, LONG, check_long),
 }

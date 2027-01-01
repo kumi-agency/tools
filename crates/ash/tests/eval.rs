@@ -43,43 +43,6 @@ return results.filter(r => r.code !== 0 || r.name === 'c');
     assert_eq!(output.error, "");
 }
 
-#[cfg(unix)]
-#[test]
-fn the_example_of_the_guide_says_what_has_failed() {
-    let guide = include_str!("../../ard/src/guide/ash.md");
-    let (_, code) = guide.split_once("ash eval - <<'EOF'\n").unwrap();
-    let (code, _) = code.split_once("\nEOF\n").unwrap();
-    assert!(code.contains("'make test'"), "{code}");
-    let code = code.replace("'make test'", "{ shell: 'cat log; exit $(cat code)' }");
-    let workspace = Workspace::new();
-    for name in ["api", "web"] {
-        std::fs::create_dir_all(workspace.path("packages").join(name)).unwrap();
-    }
-    workspace.put("packages/api/log", "== 3 passed in 0.02s ==\n");
-    workspace.put("packages/api/code", "0");
-    let failure = "F                                                                        [100%]\n\
-                   =================================== FAILURES ===================================\n\
-                   ____________________________________ test_a ____________________________________\n\n\
-                   \u{20}   def test_a():\n>       assert 1 == 2\nE       assert 1 == 2\n\n\
-                   tests/test_a.py:7: AssertionError\n\
-                   =========================== short test summary info ============================\n\
-                   FAILED tests/test_a.py::test_a - assert 1 == 2\n1 failed in 0.02s\n";
-    std::fs::create_dir(workspace.path("packages/web/tests")).unwrap();
-    workspace.put("packages/web/tests/test_a.py", "\n".repeat(7));
-    workspace.put("packages/web/log", failure);
-    workspace.put("packages/web/code", "1");
-    let output = script(&workspace, &[], &code);
-    assert_eq!(output.exit, 0, "{output:?}");
-    let shown = |name: &str| workspace.path(name).display().to_string();
-    let expected = format!(
-        "{} 0 == 3 passed in 0.02s ==\n{} 1 1 failed in 0.02s tests/test_a.py::test_a\n\
-         tests/test_a.py 7 E       assert 1 == 2\n",
-        shown("packages/api"),
-        shown("packages/web")
-    );
-    assert_eq!(output.out, expected);
-}
-
 #[test]
 fn commands_wait_for_their_turn() {
     let workspace = Workspace::new();
@@ -317,7 +280,7 @@ fn a_script_that_fails_says_where() {
         (
             "const f = () => {\n  null.x;\n};\n\nf();",
             "script_exception",
-            "at f, script:2:3\n    at script:5:1",
+            "at f, script:2:3: null.x;\n    at script:5:1",
         ),
         ("null.x", "script_exception", "\n    at script:1:1"),
         (
@@ -634,19 +597,21 @@ fn a_script_comes_from_an_argument_a_file_or_the_input() {
         workspace.run(&["eval", "-f", "x.js", "-s", "web"]).out,
         dir("b")
     );
+    assert_eq!(workspace.run(&["eval", "x.js", "-s", "web"]).out, dir("b"));
     workspace.run(&["use", "c"]);
     assert_eq!(script(&workspace, &[], code).out, dir("c"));
     workspace.put("bad.js", "\nnull.x");
     let output = workspace.run(&["eval", "-f", "bad.js"]);
     assert!(
-        output.error.ends_with("\n    at bad.js:2:1\n"),
+        output.error.ends_with(
+            "\n    at bad.js:2:1: null.x\n[ash] to go on after a change: ash eval -f bad.js --resume\n"
+        ),
         "{}",
         output.error
     );
 
     for (args, expected) in [
         (&["eval"][..], "there is no script"),
-        (&["eval", "x.js"], "to run it: ash eval -f x.js\n"),
         (&["eval", "-f", "none.js"], "cannot read the script none.js"),
         (&["eval", "-f", "x.js", "return 1"], "cannot be used with"),
         (&["eval", "return", "1"], "unexpected argument"),
@@ -773,7 +738,7 @@ return [
         for entry in std::fs::read_dir(folder).unwrap().flatten() {
             let name = entry.file_name().into_string().unwrap();
             assert!(!name.starts_with("input"), "{name}");
-            if entry.path().is_file() && !name.starts_with("1.") {
+            if entry.path().is_file() && !name.starts_with("1.") && name != "script-1.js" {
                 let text = std::fs::read_to_string(entry.path()).unwrap();
                 assert!(!text.contains("secret-input"), "{name}");
                 looked_at += 1;

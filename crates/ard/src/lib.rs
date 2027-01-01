@@ -26,6 +26,7 @@ pub mod notes;
 pub mod outline;
 pub mod outlines;
 pub mod overview;
+pub mod parse;
 pub mod places;
 #[doc(hidden)]
 pub mod private;

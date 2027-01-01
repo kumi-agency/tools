@@ -305,7 +305,9 @@ impl HowArgs {
 
 #[derive(clap::Args)]
 pub struct EvalArgs {
-    #[arg(help = "The script in JavaScript, or `-` to read it from the standard input")]
+    #[arg(
+        help = "The script in JavaScript, or `-` to read it from the standard input. With `--fix`, `--patch`, `--resume` or `--fresh`, the number of an earlier one [default: the last]"
+    )]
     #[arg(value_name = "CODE", allow_hyphen_values = true)]
     pub code: Option<OsString>,
 
@@ -313,11 +315,34 @@ pub struct EvalArgs {
     #[arg(short = 'f', value_name = "FILE", conflicts_with = "code")]
     pub file: Option<PathBuf>,
 
+    #[arg(
+        help = "Replace OLD, which has to be in the earlier script exactly once, and go on with it as `--resume` does. Can be repeated"
+    )]
+    #[arg(long, num_args = 2, value_names = ["OLD", "NEW"], allow_hyphen_values = true)]
+    #[arg(conflicts_with = "file")]
+    pub fix: Vec<String>,
+
+    #[arg(
+        help = "The same with edits as for `aed apply`, such as `@@ replace`, from the standard input"
+    )]
+    #[arg(long, conflicts_with_all = ["file", "fix"])]
+    pub patch: bool,
+
+    #[arg(
+        help = "Run an earlier script again, or the file of `-f`, but take the results of the calls that it has finished instead of making them again"
+    )]
+    #[arg(long)]
+    pub resume: bool,
+
+    #[arg(help = "Run an earlier script again, changed or not, with all of its calls")]
+    #[arg(long, conflicts_with_all = ["file", "resume"])]
+    pub fresh: bool,
+
     #[command(flatten)]
     pub target: TargetArg,
 
     #[arg(
-        help = "Let `ash.aed` change this file, or the files in this directory. Can be repeated"
+        help = "Let `ash.edit`, `ash.write` and `ash.aed` change this file, or the files in this directory. Can be repeated"
     )]
     #[arg(long, value_name = "PATH")]
     pub edit: Vec<PathBuf>,

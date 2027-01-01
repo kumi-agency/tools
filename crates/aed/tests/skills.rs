@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use aed::script::{KEYWORDS, PARTS};
 use common::Workspace;
 
-const COMMANDS: [&str; 6] = ["apply", "diff", "replace", "rename", "retry", "undo"];
+const COMMANDS: [&str; 7] = [
+    "apply", "diff", "replace", "write", "rename", "retry", "undo",
+];
 
 fn printed(args: &[&str]) -> String {
     let output = Workspace::new().run(args, "");
@@ -120,7 +122,7 @@ fn an_unknown_command_has_no_skill() {
         ),
         (
             "main.rs",
-            "there are skills for apply, diff, replace, rename, retry, undo, rules",
+            "there are skills for apply, diff, replace, write, rename, retry, undo, rules",
         ),
     ] {
         let output = Workspace::new().run(&["skills", name], "");

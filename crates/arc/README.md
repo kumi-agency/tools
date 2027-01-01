@@ -5,7 +5,7 @@ Runs commands and moves files on other machines through SSH, for AI agents.
 ## Install
 
 ```sh
-version=0.4.1
+version=0.5.0
 case "$(uname -sm)" in
   "Darwin arm64") target=aarch64-apple-darwin ;;
   "Linux x86_64") target=x86_64-unknown-linux-musl ;;
@@ -22,7 +22,7 @@ curl -fsSL -O "$url/$name.tar.gz" -O "$url/SHA256SUMS" &&
   ~/.local/bin/arc skills guide > ~/.claude/skills/agent-tools/SKILL.md
 ```
 
-macOS on Apple silicon, Linux on x86_64 and aarch64. Windows on x86_64: `arc-0.4.1-x86_64-pc-windows-msvc.zip`. The same holds for the other machines. `arc node add` installs `arc` there.
+macOS on Apple silicon, Linux on x86_64 and aarch64. Windows on x86_64: `arc-0.5.0-x86_64-pc-windows-msvc.zip`. The same holds for the other machines. `arc node add` installs `arc` there.
 
 ## Use
 

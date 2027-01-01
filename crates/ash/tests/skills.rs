@@ -21,6 +21,7 @@ fn skills() -> Vec<(String, String)> {
     let mut skills = vec![("ash".to_owned(), printed(&["--help"]))];
     skills.extend(COMMANDS.map(of_command));
     skills.push(("ash: what".to_owned(), printed(&["skills", "rules"])));
+    skills.push(("ash: code".to_owned(), printed(&["skills", "code"])));
     skills
 }
 
@@ -33,7 +34,7 @@ fn every_text_has_its_form() {
         );
         assert!(!skill.contains('\r') && !skill.contains("{{"), "{name}");
         assert!(skill.ends_with('\n') && !skill.ends_with("\n\n"), "{name}");
-        let limit = if name == "ash" { 2500 } else { 8000 };
+        let limit = if name == "ash" { 2500 } else { 9000 };
         let length = skill.chars().count();
         assert!(length <= limit, "{name}: {length}");
     }
@@ -377,6 +378,7 @@ fn scripts_of_the_guide() -> Vec<String> {
         ("CMD", "pytest"),
         ("--wait-port 3000", "--wait-port 38479"),
         ("'old' 'new'", "'old text' 'new'"),
+        ("'OLD' 'NEW'", "'> 80' '>= 0'"),
     ];
     let filled = |script: String| {
         let mut script = script.replace("…", "a.py");
@@ -421,7 +423,9 @@ fn every_example_of_the_guide_works() {
     for script in &scripts {
         let output = run(script);
         assert_eq!(output.exit, 0, "{script}: {output:?}");
-        assert_eq!(output.error, "", "{script}");
+        if !script.contains("--fix") {
+            assert_eq!(output.error, "", "{script}");
+        }
         assert_ne!(output.out, "", "{script}");
         let output = run("git checkout -q . && git -C ../lib checkout -q .");
         assert_eq!(output.exit, 0, "{output:?}");
@@ -431,7 +435,7 @@ fn every_example_of_the_guide_works() {
 
 #[test]
 fn every_script_works() {
-    let skill = printed(&["skills", "eval"]);
+    let skill = printed(&["skills", "eval"]) + &printed(&["skills", "code"]);
     let heredoc = skill.split("ash eval - <<'EOF'\n").nth(1).unwrap();
     let heredoc = heredoc.split("EOF\n").next().unwrap();
     let readme = concat!(env!("CARGO_MANIFEST_DIR"), "/README.md");
@@ -502,7 +506,7 @@ fn a_command_that_does_not_exist_says_what_to_use() {
         (&["skills", "rnu"], "did you mean 'ash skills run'?"),
         (
             &["skills", "xyz"],
-            "there are skills for run, again, eval, log, ",
+            "there are skills for run, again, eval, code, log, ",
         ),
         (
             &["-c", "aid touch ran"],

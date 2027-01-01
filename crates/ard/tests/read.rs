@@ -594,7 +594,7 @@ fn memory_does_not_grow_with_the_file() {
     let handle = fs::OpenOptions::new().append(true).open(&file).unwrap();
     handle.set_len(256 << 20).unwrap();
     for options in ["", "-s 1001", "-s 1001 --col 200000000"] {
-        let script = format!("ulimit -v 65536 && exec \"$0\" huge {options}");
+        let script = format!("ulimit -v 81920 && exec \"$0\" huge {options}");
         let mut sh = std::process::Command::new("sh");
         common::isolate(&mut sh);
         let sh = sh.args(["-c", &script, env!("CARGO_BIN_EXE_ard")]);

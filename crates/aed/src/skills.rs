@@ -5,11 +5,12 @@ use serde::Serialize;
 
 use crate::Cli;
 
-const SKILLS: [(&str, &str); 8] = [
+const SKILLS: [(&str, &str); 9] = [
     ("aed", include_str!("skills/aed.md")),
     ("apply", include_str!("skills/apply.md")),
     ("diff", include_str!("skills/diff.md")),
     ("replace", include_str!("skills/replace.md")),
+    ("write", include_str!("skills/write.md")),
     ("rename", include_str!("skills/rename.md")),
     ("retry", include_str!("skills/retry.md")),
     ("undo", include_str!("skills/undo.md")),

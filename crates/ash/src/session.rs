@@ -546,7 +546,11 @@ impl Session {
     }
 
     pub fn log(&self, run: u64) -> PathBuf {
-        self.folder.join("logs").join(format!("{run}.log"))
+        self.logs().join(format!("{run}.log"))
+    }
+
+    pub(crate) fn logs(&self) -> PathBuf {
+        self.folder.join("logs")
     }
 
     pub fn record(&self, run: u64) -> PathBuf {
@@ -903,7 +907,7 @@ fn is_valid(id: &str) -> bool {
     !id.is_empty() && id.chars().all(is_allowed) && id.len() <= MAX_ID && id != "." && id != ".."
 }
 
-fn hash(bytes: &[u8]) -> u64 {
+pub(crate) fn hash(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
     })

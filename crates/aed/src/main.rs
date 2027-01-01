@@ -111,6 +111,13 @@ enum Subcommand {
         #[arg(short = 'E', long = "regex")]
         regex: bool,
     },
+    #[command(about = "Give a file the content on standard input, whether it is new or not")]
+    #[command(override_usage = "aed write [OPTIONS] FILE <<'AED'")]
+    Write {
+        #[arg(help = "The file")]
+        #[arg(value_name = "FILE")]
+        file: PathBuf,
+    },
     #[command(about = "Rename a word in files and directories")]
     #[command(override_usage = "aed rename [OPTIONS] OLD NEW PATH...")]
     Rename {
@@ -177,12 +184,13 @@ fn how_to_create(rest: &[OsString]) -> Problem {
     ))
 }
 
-const COMMANDS: [(&str, usize); 6] = [
+const COMMANDS: [(&str, usize); 7] = [
     ("apply", 0),
     ("diff", 0),
     ("retry", 1),
     ("undo", 1),
     ("replace", 2),
+    ("write", 0),
     ("rename", 2),
 ];
 
@@ -254,7 +262,7 @@ fn for_place(args: &[OsString]) -> Option<Problem> {
     }
     let command = ard::resume::command_line(&command)?;
     let input = match verb {
-        "apply" | "diff" | "retry" => " <<'AED'",
+        "apply" | "diff" | "retry" | "write" => " <<'AED'",
         _ => "",
     };
     Some(Problem::usage(format!(
@@ -470,6 +478,7 @@ fn request(cli: Cli) -> Result<Request, (Problem, bool)> {
             }]);
             (Command::Replace, files, more_files)
         }
+        Subcommand::Write { file } => (Command::Write, vec![file], Vec::new()),
         Subcommand::Rename {
             old,
             new,

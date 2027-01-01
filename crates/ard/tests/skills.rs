@@ -130,7 +130,7 @@ fn an_unknown_command_has_no_skill() {
         ),
         (
             "main.rs",
-            "there are skills for read, outline, symbol, search, diff,",
+            "there are skills for read, outline, symbol, search, parse, diff,",
         ),
         ("batch", "'batch' is not implemented in this build"),
     ] {

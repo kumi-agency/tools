@@ -121,7 +121,7 @@ impl Globs {
         }
     }
 
-    pub(super) fn filter(&self, root: &Path) -> impl Fn(&Path, bool) -> bool + use<> {
+    pub(crate) fn filter(&self, root: &Path) -> impl Fn(&Path, bool) -> bool + use<> {
         let globs = self.clone();
         let root = root.to_owned();
         let current = env::current_dir().unwrap_or_default();

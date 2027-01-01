@@ -340,7 +340,7 @@ fn too_large(path: &Path) -> Error {
     )
 }
 
-fn decode(
+pub(crate) fn decode(
     file: &mut Content,
     mut encoding: TextEncoding,
 ) -> std::io::Result<(String, TextEncoding, usize)> {

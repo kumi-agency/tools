@@ -9,8 +9,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::kept::Journal;
 use super::names;
-use super::tools::{Scope, Tool};
+use super::tools::{ChangedFile, Refused, Scope, Tool};
 use crate::background::{self, Beginning, Launched, NewJob, Ready};
 use crate::capture::{Mode, stream_log};
 use crate::client::{Connection, Remote, Takes};
@@ -27,7 +28,7 @@ use crate::protocol::Status;
 use crate::record::Record;
 use crate::results;
 use crate::secrets::Secrets;
-use crate::session::{Id, Session};
+use crate::session::{self, Id, Session};
 use crate::supervisor::STOP_GRACE;
 use crate::targets::{Place, place_of};
 use crate::text::Text;
@@ -89,6 +90,7 @@ impl Command {
 
 struct Queued {
     op: Op,
+    key: u64,
     run: Run,
     config: Config,
     input: Option<String>,
@@ -98,6 +100,8 @@ struct Queued {
 struct Running {
     remote: Remote,
     command: Command,
+    key: u64,
+    tool: Option<Tool>,
 }
 
 struct Service {
@@ -118,6 +122,11 @@ pub struct Host {
     running: BTreeMap<Op, Running>,
     services: Vec<Service>,
     left: Vec<Command>,
+    key: u64,
+    pub journal: Journal,
+    pub changed: BTreeMap<String, (u64, u64)>,
+    pub wanted_edit: Option<String>,
+    pub warnings: Vec<String>,
     pub secrets: Secrets,
     pub printed: u64,
 }
@@ -360,6 +369,11 @@ impl Host {
         messages: Sender<Message>,
     ) -> Self {
         Self {
+            key: 0,
+            journal: Journal::default(),
+            changed: BTreeMap::new(),
+            wanted_edit: None,
+            warnings: Vec::new(),
             session,
             current,
             secrets: Secrets::of(&place),
@@ -377,12 +391,20 @@ impl Host {
         }
     }
 
+    pub fn going_on(self, journal: Journal) -> Self {
+        Self { journal, ..self }
+    }
+
     pub fn call(&mut self, name: &str, json: &str) -> Result<Answer, Failure> {
         let mut args = Args {
             function: format!("ash.{name}"),
             values: VecDeque::new(),
         };
         args.values = serde_json::from_str(json).map_err(|error| args.wrong(&error.to_string()))?;
+        self.key = session::hash(format!("{name} {json}").as_bytes());
+        if matches!(name, "start" | "wait" | "stop") {
+            self.journal.close();
+        }
         match name {
             "run" => self.run(&mut args),
             "ard" => self.tool(Tool::Ard, &mut args),
@@ -494,8 +516,13 @@ impl Host {
         tool: Option<Tool>,
     ) -> Answer {
         let op = self.new_op();
+        if let Some(value) = self.known(&place, tool, &script) {
+            let _ = self.messages.send(Message::Done(op, Ok(value)));
+            return Answer::Later(op);
+        }
         self.queue.push_back(Queued {
             op,
+            key: self.key,
             config,
             run: Run {
                 places: vec![place],
@@ -515,24 +542,64 @@ impl Host {
         Answer::Later(op)
     }
 
+    fn known(&mut self, place: &Place, tool: Option<Tool>, script: &Script) -> Option<String> {
+        let run = self.journal.find(self.key)?;
+        let value = self.session.load(run).and_then(|record| {
+            let target = Target::new(&record.job, record.now());
+            if target.is_open() || target.log.metadata().is_err() {
+                return None;
+            }
+            match tool {
+                Some(tool) => {
+                    let command = subcommand(script);
+                    tool.answer(&command, &target, place, &self.scope).ok()
+                }
+                None => Some(json(&run_value(&target, place, Mode::Split))),
+            }
+        });
+        match value {
+            Some(_) => {
+                self.journal.add(self.key, run);
+                self.journal.reused.push(run);
+            }
+            None => self.journal.close(),
+        }
+        value
+    }
+
     fn start_next(&mut self) {
         while self.running.len() < self.config.concurrency
             && let Some(queued) = self.queue.pop_front()
         {
             let Queued {
                 op,
+                key,
                 run,
                 config,
                 input,
                 tool,
             } = queued;
-            if tool == Some(Tool::Aed)
-                && let Err(failure) = self
-                    .scope
-                    .check(&run.script.steps[0].commands[0].argv, &run.places[0])
-            {
-                let _ = self.messages.send(Message::Done(op, Err(failure)));
-                continue;
+            let mut run = run;
+            if tool == Some(Tool::Aed) {
+                let words = run.script.steps[0].commands[0].argv.clone();
+                let failure = match self.scope.check(&words, &run.places[0]) {
+                    Ok(None) => None,
+                    Ok(Some(root)) => {
+                        let mut words = words;
+                        words.splice(1..1, ["--root".into(), root.into()]);
+                        run.script = Script::from_argv(&words).expect("there is a program");
+                        None
+                    }
+                    Err(Refused::Edit(option, failure)) => {
+                        self.wanted_edit.get_or_insert(option);
+                        Some(failure)
+                    }
+                    Err(Refused::Other(failure)) => Some(failure),
+                };
+                if let Some(failure) = failure {
+                    let _ = self.messages.send(Message::Done(op, Err(failure)));
+                    continue;
+                }
             }
             let input = input.map(|text| self.session.input(&text)).transpose();
             let started = input.and_then(|input| {
@@ -554,7 +621,10 @@ impl Host {
             let running = Running {
                 remote: started.connection.remote(),
                 command,
+                key,
+                tool,
             };
+            let called = subcommand(&job.script);
             self.running.insert(op, running);
             let (session, messages) = (self.session.clone(), self.messages.clone());
             let (place, scope) = (job.place.clone(), Arc::clone(&self.scope));
@@ -562,7 +632,7 @@ impl Host {
             thread::spawn(move || {
                 let call = started.finish(&session, leave_at);
                 let value = call.map_err(Failure::from).and_then(|call| match tool {
-                    Some(tool) => tool.answer(&call.targets[0], &place, &scope),
+                    Some(tool) => tool.answer(&called, &call.targets[0], &place, &scope),
                     None => Ok(json(&run_value(&call.targets[0], &place, Mode::Split))),
                 });
                 messages.send(Message::Done(op, value))
@@ -582,13 +652,43 @@ impl Host {
             .filter_map(|result| result["logPath"].as_str());
         let sizes = logs.filter_map(|log| Path::new(log).metadata().ok());
         self.printed += sizes.map(|log| log.len()).sum::<u64>();
-        if let Some(Running { mut command, .. }) = self.running.remove(&op)
-            && let Some(Value::String(job)) = value.get("jobId")
-        {
-            command.job = Some(job.clone());
-            self.left.push(command);
+        if let Some(running) = self.running.remove(&op) {
+            let Running {
+                mut command,
+                key,
+                tool,
+                ..
+            } = running;
+            if let Some(Value::String(job)) = value.get("jobId") {
+                command.job = Some(job.clone());
+                self.left.push(command);
+            } else if let (Ok(_), Some(run)) = (result, command.run)
+                && value["status"] != "interrupted"
+            {
+                self.journal.add(key, run);
+            }
+            if tool == Some(Tool::Aed) {
+                self.note_changes(&value);
+            }
         }
         self.start_next();
+    }
+
+    fn note_changes(&mut self, data: &Value) {
+        let files = Vec::<ChangedFile>::deserialize(&data["files"]).unwrap_or_default();
+        for file in files.iter().filter(|file| file.outcome == "written") {
+            let sum = self.changed.entry(file.path.display().to_string());
+            let (added, removed) = sum.or_default();
+            *added += file.added;
+            *removed += file.removed;
+        }
+        for error in data["syntax_errors"].as_array().into_iter().flatten() {
+            let (path, line) = (error["path"].as_str(), error["lines"][0]["start"].as_u64());
+            if let (Some(path), Some(line)) = (path, line) {
+                let warning = format!("{path}:{line} has a syntax error after the change");
+                self.warnings.push(warning);
+            }
+        }
     }
 
     fn start(&mut self, args: &mut Args) -> Result<Answer, Failure> {
@@ -792,6 +892,19 @@ impl Host {
                 .collect(),
         )
     }
+}
+
+fn subcommand(script: &Script) -> String {
+    let words = &script.steps[0].commands[0].argv;
+    let mut words = words.iter().skip(1).map(Text::shown);
+    while let Some(word) = words.next() {
+        match &*word {
+            "--root" => drop(words.next()),
+            word if word.starts_with('-') => {}
+            word => return word.to_owned(),
+        }
+    }
+    String::new()
 }
 
 fn run_value(target: &Target, place: &Place, mode: Mode) -> RunValue {

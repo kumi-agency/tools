@@ -14,6 +14,7 @@ use crate::guard::is_same_path;
 use crate::head::Head;
 use crate::indent::{self, Fit};
 use crate::json::{self, Lookup, New};
+use crate::lines;
 use crate::markdown;
 use crate::moves::{self, Moved, Pending};
 use crate::nearest::{self, Nearest};
@@ -469,6 +470,7 @@ impl<'a> Planner<'a> {
     fn one_file(&mut self, op: &Op, edit: usize, source: usize) -> Result<(), Failed> {
         match op {
             Op::Create(new) => self.create(edit, source, new),
+            Op::Write(new) => self.write(edit, source, new),
             Op::Move { .. } => self.start_move(edit, source, op),
             Op::Append(new) => {
                 let end = self.document(source)?.text().len();
@@ -538,6 +540,26 @@ impl<'a> Planner<'a> {
             edit,
         };
         self.add(source, 0..0, patch);
+        Ok(())
+    }
+
+    fn write(&mut self, edit: usize, source: usize, new: &Body) -> Result<(), Failed> {
+        let Some(document) = &self.sources[source].document else {
+            return self.create(edit, source, new);
+        };
+        let new = match new.as_slice() {
+            [] => String::new(),
+            new => new.join("\n") + "\n",
+        };
+        for change in lines::changes(document.text(), &new) {
+            let patch = Patch {
+                start: change.old.start,
+                end: change.old.end,
+                new: new[change.new].to_owned(),
+                edit,
+            };
+            self.add(source, change.old, patch);
+        }
         Ok(())
     }
 

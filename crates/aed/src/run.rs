@@ -17,7 +17,7 @@ use crate::plan::{self, Done, Plan, Source, plural};
 use crate::problem::{Code, Exit, Problem, exit_of};
 use crate::rename::{self, Search};
 use crate::report::{self, Data, EditData, FileData, HitData, MAX_HITS, Outcome, Status};
-use crate::script::{self, DEFAULT_MARK, Edit};
+use crate::script::{self, DEFAULT_MARK, Edit, Op, Written};
 use crate::store::{self, Failure, Locked};
 use crate::syntax;
 use crate::undo::{FileRecord, Record, Standing};
@@ -27,6 +27,7 @@ pub enum Command {
     Apply,
     Diff,
     Replace,
+    Write,
     Retry,
     Undo,
     Rename,
@@ -38,6 +39,7 @@ impl Command {
             Self::Apply => "apply",
             Self::Diff => "diff",
             Self::Replace => "replace",
+            Self::Write => "write",
             Self::Retry => "retry",
             Self::Undo => "undo",
             Self::Rename => "rename",
@@ -331,6 +333,7 @@ fn carry_out(request: &Request, data: &mut Data, work: &mut Work) -> Result<Stri
     let edits = match (&request.edits, request.command) {
         (Some(edits), _) => edits.clone(),
         (None, Command::Retry) => corrected(request, work)?,
+        (None, Command::Write) => whole_file(request)?,
         (None, _) => read_edits(request, work)?,
     };
     let is_writing = request.is_writing();
@@ -511,8 +514,24 @@ fn unknown_change(request: &Request, id: &str) -> Problem {
     ))
 }
 
+fn whole_file(request: &Request) -> Result<Vec<Edit>, Vec<Problem>> {
+    if request.files.len() != 1 {
+        let message = "one file at a time: aed write FILE <<'AED'";
+        return Err(vec![Problem::usage(message)]);
+    }
+    let text = read_input("give the content on standard input, as in: aed write FILE <<'AED'")?;
+    let lines = text.lines().map(str::to_owned);
+    Ok(vec![Edit {
+        index: 1,
+        line: 0,
+        target: script::Target::Every,
+        op: Op::Write(lines.collect()),
+        written: Written::default(),
+    }])
+}
+
 fn read_edits(request: &Request, work: &mut Work) -> Result<Vec<Edit>, Vec<Problem>> {
-    let input = script::parse(&read_input()?, &request.mark);
+    let input = script::parse(&read_input(EDITS)?, &request.mark);
     if request.command == Command::Apply
         && let Some(broken) = input.broken
         && let Ok(directory) = std::fs::canonicalize(".")
@@ -914,7 +933,7 @@ fn root_hint(request: &Request, guard: &Guard) -> String {
 fn read_input_soon() -> Result<String, Vec<Problem>> {
     const MAX_WAIT: Duration = Duration::from_secs(10);
     let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || sender.send(read_input()));
+    std::thread::spawn(move || sender.send(read_input(EDITS)));
     receiver.recv_timeout(MAX_WAIT).unwrap_or_else(|_| {
         Err(vec![Problem::usage(
             "no corrections arrived on standard input; to run the edits again as they are, add </dev/null",
@@ -922,12 +941,12 @@ fn read_input_soon() -> Result<String, Vec<Problem>> {
     })
 }
 
-fn read_input() -> Result<String, Vec<Problem>> {
+const EDITS: &str = "give the edits on standard input, as in: aed apply FILE <<'AED'. 'aed skills apply' explains the edits";
+
+fn read_input(hint: &str) -> Result<String, Vec<Problem>> {
     let mut input = io::stdin().lock();
     if input.is_terminal() {
-        return Err(vec![Problem::usage(
-            "give the edits on standard input, as in: aed apply FILE <<'AED'. 'aed skills apply' explains the edits",
-        )]);
+        return Err(vec![Problem::usage(hint)]);
     }
     let mut bytes = Vec::new();
     input.read_to_end(&mut bytes).map_err(|error| {

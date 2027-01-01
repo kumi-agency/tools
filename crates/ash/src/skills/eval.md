@@ -9,12 +9,12 @@ For several lines, use a heredoc with quotes around `EOF`, or `-f script.js`:
 ```text
 ash eval - <<'EOF'
 const dirs = ['api', 'web'];
-const all = await Promise.all(dirs.map(cwd => ash.run(['cargo', 'test'], { cwd })));
-return all.map(r => [r.dir, r.code, r.failedTests, r.logPath]);
+console.log(await Promise.all(dirs.map(cwd => ash.run(['cargo', 'test'], { cwd }))));
 EOF
 ```
 
-What the script returns is printed as JSON, or else what it has written with `console.log`. There
+What the script returns is printed as JSON, or else what it has written with `console.log`, which shows a result of
+`ash.run` in short: its number, directory and exit code, the last line, and if it failed, the tests and errors. There
 is only JavaScript itself, with `await`, and the object `ash`: no `require`, `import`, `fetch` or
 `setTimeout`. In all directories that have a name:
 
@@ -28,7 +28,11 @@ return all.filter(r => r.code || r.stdout).map(r => [r.slot, r.code, r.stdout]);
 
 - `await ash.run(command, { input, cwd, slot, env, envFile, timeoutMs, detachAfterMs })` runs a
   command and returns `{ code, stdout, stderr, errors, moreErrors, failedTests, reasons, status, signal,
-  durationMs, truncated, dir, slot, run, jobId, logPath, notes }`.
+  durationMs, truncated, dir, slot, run, jobId, logPath, notes }`, and `ok`, `lines`, which are those of `stdout`, and
+  `json`, which is `stdout` parsed. These three are not in what is returned.
+- `await ash.symbols(paths, { glob, match, hidden, noIgnore, cwd, slot })`, `ash.search(pattern, paths, ...)`,
+  `ash.files(paths, ...)` and `ash.read(file)` look through code, and `ash.edit` and `ash.write` change the files that
+  `--edit` names: `ash skills code`.
 - `await ash.ard(args, { input, cwd, slot, timeoutMs })` and `await ash.aed(args, ...)` run these
   programs and return the `data` of their answer.
 - `await ash.start(name, command, { input, cwd, slot, env, envFile, waitPort, waitHttp, waitPattern,
@@ -50,6 +54,7 @@ return all.filter(r => r.code || r.stdout).map(r => [r.slot, r.code, r.stdout]);
 - `['git', 'status']` is a program with its arguments.
 - `'cargo build && cargo test'` is a command line, as after `ash run`.
 - `{ shell: 'echo $HOME' }` goes to the shell.
+- On another machine: `ash.run('arc run -n NODE -C DIR -- cargo test')`. Its result has the exit code and errors, too.
 - `cwd` counts from where you call `ash`, or is as `@api/src`. `slot` is a name of `ash bind`.
   Without them, that of `-C`, `-s` or `ash use`.
 - A command that fails is a result with its `code`, and no exception: 124 is a time limit, 127 an
@@ -64,49 +69,32 @@ return all.filter(r => r.code || r.stdout).map(r => [r.slot, r.code, r.stdout]);
   log RUN:LINE`.
 - `reasons` has why tests of Gradle or Maven failed, as `{ test, logLine, text }`.
 - Values from files with variables reach the script, but are `***` in what it returns or prints.
-- `input` is text that the command reads. It is not kept.
+- `input` is text that the command reads. It is not kept with the run, but the script is, with what stands in it.
 - With `detachAfterMs`, a command that takes longer goes on in the background: `status` is
   `'detached'` and `jobId` its name.
 
-## Find, change, test
+## Change a script and go on
 
-Often, that takes two calls, since you have to see the code first:
-
-```js
-const test = await ash.run(['cargo', 'test']);
-const at = test.errors.find(e => e.file);
-if (!at) return { code: test.code, errors: test.errors, log: test.logPath };
-const code = await ash.ard(['read', `${at.file}:${Math.max(1, at.line - 15)}-${at.line + 15}`]);
-return { at, failedTests: test.failedTests, lines: code.lines.map(l => l.text) };
-```
+Every script is kept, with the results of its calls. If one fails, or does not print what you need, do not write it
+again:
 
 ```text
-ash eval --edit src/lib.rs - <<'EOF'
-const edit = await ash.aed(['apply', 'src/lib.rs'], { input: String.raw`
-@@ replace
-n > max
-@@ with
-n >= max
-` });
-const { code, errors } = await ash.run(['cargo', 'test']);
-return { code, errors, diffs: edit.files.map(f => f.diff) };
-EOF
+ash eval 3 --fix 'r.failures' 'r.failedTests'     # change the text in script 3 and go on
+ash eval --fix 'slice(0, 5)' 'slice(0, 20)' --fix 'src' 'lib'    # without a number: the last one from here
+ash eval 3 --patch <<'AED'                        # the same with the edits of aed apply
+ash eval 3 --resume --edit src                    # unchanged, with one more option
+ash eval 3 --fresh                                # all of it again, also after --fix
+ash eval -f check.js --resume                     # a script in a file, after you have changed it
 ```
 
-- The array has what stands after `ard` or `aed` on a command line, as in
-  `ash.aed(['replace', 'old', 'new', '@lib/a.rs'])`.
-- `--edit` names each file or directory that `ash.aed` may change, once for each: `--edit a.rs
-  --edit @lib/docs`. It counts from where you call `ash`, paths in the script from `-C`. Both take
-  names of `ash bind`, `--edit` as they are when the script begins. It is no protection: `ash.run`
-  can change any file.
-- `ard read` returns `{ path, lines: [{ n, text }] }`, or `{ files }` with several of these. `aed`
-  returns `{ files: [{ path, diff }], undo }` and more.
-- What a tool reports as an error is thrown, with its `code` and `data`. After `aed` has failed,
-  nothing was written, `error.data.problems` has every edit that did not fit, and
-  `ash.aed(error.data.retry, { input })` takes only the correction.
-- If an answer was cut short, it has `truncated: true` and `next`: `ash.ard(data.next)` has more.
-- `String.raw` keeps backslashes. For a backtick or `${`, call `aed` itself.
-- Changes stay if the script fails later. `aed undo` takes them back.
+- To go on means that the script runs from its first line, but a call of `ash.run`, `ash.ard`, `ash.aed` and those that
+  look through code or change files is not made again if it had finished with the same arguments: its result is that of
+  before. So no edit is made twice, and no long test runs twice. From the first call that is new, and from `ash.start`,
+  `ash.wait` and `ash.stop` on, everything is done for real.
+- Results of before can be out of date: if you have changed files since then, take `--fresh`.
+- After a time limit, `--resume --timeout 10m` goes on where it was.
+- The options of before hold, and those that you give are added or win. With another `-C` or `-s`, nothing is taken over.
+- Each of these is a new script with its own number. The last 50 are kept, next to the logs and as long as they.
 
 ## A server for a test
 
@@ -126,6 +114,7 @@ jobs, use `Promise.race` with `ash.wait`.
   `detachAfterMs` and `ash.wait`.
 - The exit code is 0 even if commands have failed. To fail, `throw new Error('...')`: 1 stands for
   any error in the script. 125 is `ash` itself.
+- If the script asks a result, symbol or match for something that it does not have, `ash` names that and what there is.
 - Its values can take 64 MB, or as many as `ASH_JS_MEM_MB` says.
 - A result longer than `--max-chars` is cut, and the path of a file with all of it is printed.
 - Lines that start with `[ash]` go to standard error.

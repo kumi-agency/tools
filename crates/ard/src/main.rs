@@ -22,6 +22,7 @@ use ard::model::{Envelope, Error, ErrorCode, ExitCode};
 use ard::names::{self, Bound};
 use ard::notes;
 use ard::outlines;
+use ard::parse;
 use ard::places::{self, Place};
 use ard::reader::{self, Selection, Span};
 use ard::resume::command_line;
@@ -33,9 +34,9 @@ use ard::table::select;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser};
 
-const COMMANDS: [&str; 14] = [
-    "read", "outline", "symbol", "search", "diff", "log", "blame", "bind", "unbind", "shims",
-    "exec", "env", "skills", "help",
+const COMMANDS: [&str; 15] = [
+    "read", "outline", "symbol", "search", "parse", "diff", "log", "blame", "bind", "unbind",
+    "shims", "exec", "env", "skills", "help",
 ];
 
 const INTERNAL: &str = "__shim";
@@ -149,6 +150,29 @@ enum Command {
                           ard search [OPTIONS] -e <PATTERN>... [PATH]..."
     )]
     Search(SearchArgs),
+
+    #[command(about = "Print files with their functions and types as JSON, for a script")]
+    Parse {
+        #[arg(help = "Files or directories [default: the current directory]")]
+        #[arg(value_name = "PATH")]
+        paths: Vec<PathBuf>,
+
+        #[arg(help = "Only files that GLOB matches, or with '!GLOB' only others")]
+        #[arg(short = 'g', long = "glob", value_name = "GLOB")]
+        globs: Vec<String>,
+
+        #[arg(help = "Only files with a match of this regular expression")]
+        #[arg(
+            short = 'e',
+            long = "regexp",
+            value_name = "PATTERN",
+            allow_hyphen_values = true
+        )]
+        with: Option<String>,
+
+        #[command(flatten)]
+        filter: FilterArgs,
+    },
 
     #[command(about = "Show what changed in a git or jj repository")]
     Diff(DiffArgs),
@@ -277,7 +301,7 @@ impl Command {
                 }
                 Ok(())
             }
-            Self::Outline { paths: given, .. } => paths(given),
+            Self::Outline { paths: given, .. } | Self::Parse { paths: given, .. } => paths(given),
             Self::Symbol { args, .. } if args.first().is_some_and(|arg| lines::is_place(arg)) => {
                 for arg in args {
                     *arg = names::expand_path(arg)?;
@@ -974,6 +998,12 @@ fn run(cli: &Cli, name: Option<&'static str>) -> Result<Output, Failure> {
             };
             print_outlines(cli, &request)
         }),
+        Command::Parse {
+            paths,
+            globs,
+            with,
+            filter,
+        } => print_parsed(paths, globs, with.as_deref(), filter.filter()),
         _ => answer(cli).map(Output::from),
     };
     output.map_err(|error| Failure::new(name, error))
@@ -1087,6 +1117,30 @@ fn print_outlines(cli: &Cli, request: &outlines::Request) -> Result<Output, Erro
             outlines.to_text(&limits)
         }
     }))
+}
+
+fn print_parsed(
+    paths: &[PathBuf],
+    globs: &[String],
+    with: Option<&str>,
+    filter: Filter,
+) -> Result<Output, Error> {
+    let with = with.map(|pattern| {
+        let built = regex::RegexBuilder::new(pattern).multi_line(true).build();
+        built.map_err(|error| Error::new(ErrorCode::Usage, format!("-e: {error}")))
+    });
+    let request = parse::Request {
+        paths: match paths {
+            [] => vec![".".into()],
+            paths => paths.to_vec(),
+        },
+        globs: Globs::new(globs.to_vec())?,
+        with: with.transpose()?,
+        filter,
+    };
+    Ok(Output::from(
+        (parse::parse(&request)?.to_json() + "\n").into_bytes(),
+    ))
 }
 
 fn print_log(
@@ -1352,6 +1406,7 @@ fn answer(cli: &Cli) -> Result<Vec<u8>, Error> {
         | Command::Outline { .. }
         | Command::Symbol { .. }
         | Command::Search(_)
+        | Command::Parse { .. }
         | Command::Diff(_)
         | Command::Log(_)
         | Command::Blame(_) => unreachable!("run() handles it"),
