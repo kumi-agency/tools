@@ -129,13 +129,13 @@ fn a_node_with_jobs_is_not_forgotten_by_accident() {
 #[test]
 fn several_jobs_are_waited_for_at_once() {
     let bench = Bench::new();
-    for line in ["sleep 1 && echo one", "sleep 1 && false"] {
+    for line in ["sleep 3 && echo one", "sleep 3 && false"] {
         bench
             .arc(&["run", "-n", "box", "--detach-after", "0", line])
             .failed(75);
     }
     let output = bench.arc(&["wait", "box#1", "box#2"]).failed(1);
-    assert!(output.took < Duration::from_millis(1900), "{output:?}");
+    assert!(output.took < Duration::from_secs(5), "{output:?}");
     assert!(output.out.find("one") < output.out.find("#2"), "{output:?}");
 }
 

@@ -156,7 +156,7 @@ pub struct Problem {
 }
 
 pub enum Refused {
-    Edit(String, Failure),
+    Edit(Box<(String, Failure)>),
     Other(Failure),
 }
 
@@ -222,10 +222,8 @@ impl Scope {
                     file.shown()
                 ),
             };
-            return Err(Refused::Edit(
-                option,
-                Error::new(ErrorCode::Edit, message).into(),
-            ));
+            let failure = Error::new(ErrorCode::Edit, message).into();
+            return Err(Refused::Edit(Box::new((option, failure))));
         }
         let has_root = words.iter().any(|word| word.shown().starts_with("--root"));
         Ok(Some(root).filter(|root| *root != here && !has_root))

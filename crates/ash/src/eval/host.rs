@@ -590,7 +590,8 @@ impl Host {
                         run.script = Script::from_argv(&words).expect("there is a program");
                         None
                     }
-                    Err(Refused::Edit(option, failure)) => {
+                    Err(Refused::Edit(refused)) => {
+                        let (option, failure) = *refused;
                         self.wanted_edit.get_or_insert(option);
                         Some(failure)
                     }
