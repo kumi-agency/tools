@@ -157,20 +157,42 @@ fn repository_data_is_refused() {
 #[test]
 fn files_outside_are_refused_with_the_way_to_allow_them() {
     let workspace = Workspace::with(&[("inner/a.txt", b"a\n"), ("b c.txt", b"a\n")]);
-    let run = |args: &[&str]| {
+    let run_with = |args: &[&str], input: &str| {
         let mut command = workspace.command();
         command.current_dir(workspace.path("inner")).args(args);
-        common::run(&mut command, b"@@ file *\n@@ append\nx\n")
+        common::run(&mut command, input.as_bytes())
     };
+    let run = |args: &[&str]| run_with(args, "@@ file *\n@@ append\nx\n");
     let output = run(&["apply", "a.txt", "../b c.txt"]);
     assert_eq!(output.exit, 2);
     let error = &output.error;
     assert!(error.contains("../b c.txt: is outside of"), "{error}");
-    assert!(error.contains("to allow it: aed apply --root "), "{error}");
+    let retry = error.split("to allow that and run it again: aed ").nth(1);
+    let retry = retry.and_then(|rest| rest.split_once(" --root ")).unwrap();
+    assert!(retry.0.starts_with("retry "), "{error}");
+    assert!(!error.contains("to allow it:"), "{error}");
     assert_eq!(workspace.text("inner/a.txt"), "a\n");
-    let output = run(&["apply", "a.txt", "../b c.txt", "--root", ".."]);
+    let id = retry.0.split(' ').nth(1).unwrap();
+    let output = run_with(&["retry", id, "a.txt", "../b c.txt", "--root", ".."], "");
     assert_eq!(output.exit, 0, "{}", output.text());
     assert_eq!(workspace.text("b c.txt"), "a\nx\n");
+
+    let whole = workspace.path("b c.txt");
+    let whole = whole.to_str().unwrap();
+    let parent = workspace.path("");
+    let parent = parent.to_str().unwrap();
+    let input = format!("@@ file {whole}\n@@ append\ny\n");
+    for args in [&["--root", parent, "apply"][..], &["apply"]] {
+        let before = workspace.text("b c.txt");
+        let output = run_with(args, &input);
+        assert_eq!(output.exit, 2, "{}", output.text());
+        assert!(output.error.contains("b c.txt"), "{}", output.error);
+        assert!(output.error.contains(" --root "), "{}", output.error);
+        let id = workspace.retry_args(&output).swap_remove(1);
+        let output = run_with(&["retry", &id, whole, "--root", parent], "");
+        assert_eq!(output.exit, 0, "{}", output.text());
+        assert_eq!(workspace.text("b c.txt"), before + "y\n");
+    }
     let output = run(&["replace", "a", "b", "../b c.txt"]);
     assert!(
         output.error.contains("to allow it, add --root "),

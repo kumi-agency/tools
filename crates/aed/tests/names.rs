@@ -160,7 +160,9 @@ fn command_after(text: &str, label: &str) -> Vec<String> {
         .lines()
         .find_map(|line| Some(line.split_once(label)?.1));
     let line = rest.unwrap_or_else(|| panic!("no {label}: {text}"));
-    let line = line.trim_end_matches(" <<'AED'");
+    let line = line
+        .trim_end_matches(" <<'AED'")
+        .trim_end_matches(" </dev/null");
     let words = line
         .split(' ')
         .map(|word| word.trim_matches('"').to_owned());
@@ -421,8 +423,8 @@ fn a_name_opens_only_its_directory() {
     let error = session.refused(&["apply", "@lib/a.txt", "--root", "../api"], ADD);
     assert!(error.contains("@lib/a.txt: is outside of"), "{error}");
     session.done(&["apply", "@api/a.txt", "--root", "../api"], ADD);
-    let args = command_after(&error, "to allow it: ");
-    session.done(&borrowed(&args), ADD);
+    let args = command_after(&error, "to allow that and run it again: ");
+    session.done(&borrowed(&args), "");
 }
 
 #[test]

@@ -44,15 +44,18 @@ impl Batch {
             },
             written: edit.written.clone(),
         });
-        Self {
+        let mut batch = Self {
             version: VERSION,
             directory,
             edits: kept.collect(),
-            names: names::in_paths(files.iter().map(Path::new)),
+            names: BTreeMap::new(),
             files,
             missing: Vec::new(),
             failed: Vec::new(),
-        }
+        };
+        let paths = [&batch.files[..], &batch.targets()].concat();
+        batch.names = names::in_paths(paths.iter().map(Path::new));
+        batch
     }
 
     pub fn load(id: &str) -> Result<Option<Self>, Problem> {

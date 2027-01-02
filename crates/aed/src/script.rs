@@ -224,6 +224,7 @@ pub struct Input {
     pub edits: Vec<Edit>,
     pub problems: Vec<Problem>,
     pub broken: Option<Vec<usize>>,
+    pub paths: Vec<String>,
 }
 
 pub const KEYWORDS: [&str; 15] = [
@@ -262,6 +263,7 @@ pub fn parse(input: &str, mark: &str) -> Input {
         broken: (!parser.has_stray_mistake).then_some(parser.broken),
         problems: parser.problems,
         edits: Vec::new(),
+        paths: parser.paths,
     };
     for (index, draft) in parser.drafts {
         match finish(&draft.written, mark) {
@@ -336,6 +338,7 @@ struct Parser<'a> {
     broken: Vec<usize>,
     has_stray_mistake: bool,
     problems: Vec<Problem>,
+    paths: Vec<String>,
 }
 
 fn is_fence(line: &str, sign: char, word: &str) -> bool {
@@ -367,6 +370,7 @@ impl<'a> Parser<'a> {
             broken: Vec::new(),
             has_stray_mistake: false,
             problems: Vec::new(),
+            paths: Vec::new(),
         }
     }
 
@@ -410,6 +414,7 @@ impl<'a> Parser<'a> {
     fn patch(&mut self, lines: &[&str], before: usize) {
         for item in patch::parse(lines) {
             let line = before + item.line;
+            self.paths.extend(item.path.clone());
             match item.found {
                 Ok(written) => {
                     self.target = item.path.map_or(Target::Only, Target::Path);
@@ -424,6 +429,11 @@ impl<'a> Parser<'a> {
                 Err(message) => self.stray(line, message),
             }
         }
+    }
+
+    fn path(&mut self, path: &str) -> Target {
+        self.paths.push(path.to_owned());
+        Target::Path(path.to_owned())
     }
 
     fn add(&mut self, line: usize, written: Written) {
@@ -474,7 +484,7 @@ impl<'a> Parser<'a> {
                     Target::Only
                 }
                 "*" => Target::Every,
-                path => Target::Path(path.to_owned()),
+                path => self.path(path),
             };
         } else if self.is_retry && CORRECTIONS.contains(&word) {
             self.close();
@@ -556,7 +566,7 @@ impl<'a> Parser<'a> {
         if let Some((_, line)) = loose.pop() {
             let path = line.trim().trim_start_matches('#').trim_end_matches(':');
             let path = path.trim().trim_matches(['`', '*']);
-            self.target = Target::Path(path.to_owned());
+            self.target = self.path(path);
             self.is_target_used = false;
         }
         self.loose = loose;

@@ -18,7 +18,7 @@ use crate::lines;
 use crate::markdown;
 use crate::moves::{self, Moved, Pending};
 use crate::nearest::{self, Nearest};
-use crate::problem::{Candidate, Code, Problem};
+use crate::problem::{Candidate, Code, Problem, UNDECLARED};
 use crate::report;
 use crate::script::{self, Action, Body, Count, Edit, Op, Scope, Search, Target};
 use crate::template;
@@ -247,11 +247,7 @@ fn select(sources: &[Source], target: &Target) -> Result<Vec<usize>, Problem> {
         )),
         Target::Path(path) => match sources.iter().position(|source| source.is_called(path)) {
             Some(index) => Ok(vec![index]),
-            None => Err(Problem::new(
-                Code::UndeclaredFile,
-                "is not among the files of the command line; add it there",
-            )
-            .in_file(path)),
+            None => Err(Problem::new(Code::UndeclaredFile, UNDECLARED).in_file(path)),
         },
     }
 }

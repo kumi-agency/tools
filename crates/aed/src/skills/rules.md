@@ -26,6 +26,8 @@ Never changed are `.git`, `.jj` and `.env` files. Lock files and generated ones 
 - To move code, use `@@ move NAME`. Do not type the code again.
 - If any edit does not fit, no file is changed, and every problem is listed with what the file has
   there. Do not send all of it again. Run the `aed retry` command that it prints, with only what was wrong.
+- If the next command relies on the change, such as a test or `aho add`, end the first line with
+  `<<'AED' &&`. Otherwise it runs even if nothing was written.
 - Lines that start with `check:` tell what a move or a rename may leave to do, such as an import.
 - A warning of a syntax error means that the change was made and has likely broken the file.
 - `aed` cannot compute new text, such as numbers that count up. Use a script for that.

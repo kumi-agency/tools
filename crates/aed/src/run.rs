@@ -14,7 +14,7 @@ use crate::guard::{self, Guard, Target, marked_line, plain};
 use crate::kept::{self, Kind};
 use crate::names;
 use crate::plan::{self, Done, Plan, Source, plural};
-use crate::problem::{Code, Exit, Problem, exit_of};
+use crate::problem::{Code, Exit, Problem, UNDECLARED, exit_of};
 use crate::rename::{self, Search};
 use crate::report::{self, Data, EditData, FileData, HitData, MAX_HITS, Outcome, Status};
 use crate::script::{self, DEFAULT_MARK, Edit, Op, Written};
@@ -65,6 +65,10 @@ pub struct Request {
 }
 
 impl Request {
+    fn takes_edits(&self) -> bool {
+        self.command == Command::Apply && self.edits.is_none()
+    }
+
     fn is_writing(&self) -> bool {
         self.command != Command::Diff && !self.is_preview
     }
@@ -94,6 +98,7 @@ struct Work {
     id: Option<String>,
     is_unchanged: bool,
     is_taken: bool,
+    named: Vec<PathBuf>,
 }
 
 pub fn run(request: &Request) -> Response {
@@ -120,7 +125,15 @@ pub fn run(request: &Request) -> Response {
         Err(mut problems) => {
             report::limit_excerpts(&mut problems, request.max_chars);
             data.problems = problems;
+            let mut request = request.clone();
+            if request.files.is_empty() {
+                request.files = std::mem::take(&mut work.named);
+            }
+            let request = &request;
             let hint = keep(request, &mut data, work);
+            if request.takes_edits() {
+                add_root_hints(request, &mut data.problems, hint.contains("aed retry"));
+            }
             failed(request, &data, &hint)
         }
     }
@@ -155,18 +168,16 @@ fn keep(request: &Request, data: &mut Data, work: Work) -> String {
     let Some(mut batch) = work.batch else {
         return String::new();
     };
-    let is_barred =
-        |code: Code| matches!(code, Code::Protected | Code::OutsideRoot | Code::Partial);
     let Ok(guard) = Guard::new(request.root.as_deref(), request.allows_generated) else {
         return String::new();
     };
-    let is_barred_path = |path: &str| {
-        let checked = guard.check(Path::new(path));
-        checked.is_err_and(|problem| is_barred(problem.code))
-    };
-    if data.problems.iter().any(|problem| is_barred(problem.code))
-        || batch.targets().iter().any(|path| is_barred_path(path))
-    {
+    let targets = batch.targets();
+    let checked = targets.iter().chain(&batch.files);
+    let checked = checked.filter_map(|path| Some(guard.check(Path::new(path)).err()?.code));
+    let codes: Vec<Code> = data.problems.iter().map(|problem| problem.code).collect();
+    let codes: Vec<Code> = codes.into_iter().chain(checked).collect();
+    let is_barred = |code: &Code| matches!(code, Code::Protected | Code::Partial);
+    if codes.iter().any(is_barred) {
         return String::new();
     }
     if let Some(id) = &work.id
@@ -203,8 +214,18 @@ fn keep(request: &Request, data: &mut Data, work: Work) -> String {
             files.push(path);
         }
     }
-    let args = arguments(request, "retry", &id, files);
-    data.retry = ard::resume::json_args(&args);
+    let mut request = request.clone();
+    let mut aim = "run it again";
+    if codes.contains(&Code::OutsideRoot) {
+        request.root = root_of(&files);
+        aim = "allow that and run it again";
+    }
+    let has_files = !files.is_empty();
+    if !has_files {
+        files.push("FILE".into());
+    }
+    let args = arguments(&request, "retry", &id, files);
+    data.retry = ard::resume::json_args(&args).filter(|_| has_files);
     let Some(command) = ard::resume::command_line(&args) else {
         return String::new();
     };
@@ -216,7 +237,7 @@ fn keep(request: &Request, data: &mut Data, work: Work) -> String {
     let mark = &request.mark;
     let numbers: Vec<String> = batch.failed.iter().map(usize::to_string).collect();
     let numbers = match numbers.as_slice() {
-        [] => return format!("{edits}; to run it again: {command} </dev/null\n"),
+        [] => return format!("{edits}; to {aim}: {command} </dev/null\n"),
         [number] => format!("edit {number}"),
         [before @ .., last] => format!("edits {} and {last}", before.join(", ")),
     };
@@ -329,7 +350,25 @@ fn carry_out(request: &Request, data: &mut Data, work: &mut Work) -> Result<Stri
     script::check_mark(&request.mark).map_err(single)?;
     let encoding = request.encoding.as_deref().map(Charset::named);
     let encoding = encoding.transpose().map_err(single)?;
-    let targets = check_paths(request)?;
+    if request.files.is_empty() && request.edits.is_none() {
+        return Err(without_files(request, work));
+    }
+    let targets = match check_paths(request) {
+        Ok(targets) => targets,
+        Err(problems) => {
+            let is_outside = |problem: &Problem| problem.code == Code::OutsideRoot;
+            if request.takes_edits()
+                && problems.iter().all(is_outside)
+                && root_of(&request.files).is_some()
+                && let Some(input) = input_if_any()
+            {
+                let input = script::parse(&input, &request.mark);
+                let mistakes = take_edits(request, work, input).err();
+                return Err([problems, mistakes.unwrap_or_default()].concat());
+            }
+            return Err(problems);
+        }
+    };
     let edits = match (&request.edits, request.command) {
         (Some(edits), _) => edits.clone(),
         (None, Command::Retry) => corrected(request, work)?,
@@ -530,8 +569,84 @@ fn whole_file(request: &Request) -> Result<Vec<Edit>, Vec<Problem>> {
     }])
 }
 
+fn without_files(request: &Request, work: &mut Work) -> Vec<Problem> {
+    let nothing = || {
+        vec![Problem::usage(
+            "name the files to edit on the command line, as in: aed apply src/a.rs <<'AED'",
+        )]
+    };
+    let mut problems = Vec::new();
+    let named = match request.command {
+        Command::Apply | Command::Diff => {
+            let Some(input) = input_if_any() else {
+                return nothing();
+            };
+            let input = script::parse(&input, &request.mark);
+            let targets = Batch::new(PathBuf::new(), Vec::new(), &input.edits).targets();
+            let named = [input.paths.clone(), targets].concat();
+            problems = take_edits(request, work, input).err().unwrap_or_default();
+            named
+        }
+        Command::Retry => match kept_batch(request) {
+            Ok(batch) => {
+                work.id.clone_from(&request.id);
+                work.is_unchanged = true;
+                let batch = work.batch.insert(batch);
+                [batch.files.clone(), batch.targets()].concat()
+            }
+            Err(problems) => return problems,
+        },
+        _ => return nothing(),
+    };
+    let mut files: Vec<PathBuf> = Vec::new();
+    for path in named.into_iter().map(PathBuf::from) {
+        if !files.iter().any(|other| guard::is_same_path(other, &path)) {
+            files.push(path);
+        }
+    }
+    let wanted = Request {
+        files: files.clone(),
+        ..request.clone()
+    };
+    if files.is_empty() {
+        problems.extend(nothing());
+    } else if let Err(refused) = check_paths(&wanted) {
+        problems.extend(refused);
+    }
+    let is_refused = |path: &PathBuf| {
+        let path = path.to_string_lossy();
+        let mut refused = problems
+            .iter()
+            .filter_map(|problem| problem.path.as_deref());
+        refused.any(|other| other == path)
+    };
+    work.named.clone_from(&files);
+    files.retain(|path| !is_refused(path));
+    problems.extend(files.iter().map(|path| {
+        let problem = Problem::new(Code::UndeclaredFile, UNDECLARED);
+        problem.in_file(&path.to_string_lossy())
+    }));
+    problems
+}
+
 fn read_edits(request: &Request, work: &mut Work) -> Result<Vec<Edit>, Vec<Problem>> {
     let input = script::parse(&read_input(EDITS)?, &request.mark);
+    take_edits(request, work, input)
+}
+
+fn input_if_any() -> Option<String> {
+    if io::stdin().is_terminal() {
+        return None;
+    }
+    let input = read_input_soon("").ok()?;
+    (!input.trim().is_empty()).then_some(input)
+}
+
+fn take_edits(
+    request: &Request,
+    work: &mut Work,
+    input: script::Input,
+) -> Result<Vec<Edit>, Vec<Problem>> {
     if request.command == Command::Apply
         && let Some(broken) = input.broken
         && let Ok(directory) = std::fs::canonicalize(".")
@@ -554,10 +669,9 @@ fn shown_files(request: &Request) -> Vec<String> {
         .collect()
 }
 
-fn corrected(request: &Request, work: &mut Work) -> Result<Vec<Edit>, Vec<Problem>> {
-    let single = |problem| vec![problem];
+fn kept_batch(request: &Request) -> Result<Batch, Vec<Problem>> {
     let id = request.id.as_deref().unwrap_or_default();
-    let batch = Batch::load(id).map_err(single)?;
+    let batch = Batch::load(id).map_err(|problem| vec![problem])?;
     let Some(batch) = batch else {
         return Err(vec![Problem::usage(format!(
             "no edits are kept as '{id}'; 'aed retry' needs the id that the failed command has printed, and then all files. Edits are kept for 7 days, or until they fit"
@@ -577,11 +691,19 @@ fn corrected(request: &Request, work: &mut Work) -> Result<Vec<Edit>, Vec<Proble
             plain(&now).display()
         ))]);
     }
+    Ok(batch)
+}
+
+fn corrected(request: &Request, work: &mut Work) -> Result<Vec<Edit>, Vec<Problem>> {
+    let batch = kept_batch(request)?;
+    let here = batch.directory.clone();
     let input = match io::stdin().is_terminal() {
         true => String::new(),
-        false => read_input_soon()?,
+        false => read_input_soon(
+            "no corrections arrived on standard input; to run the edits again as they are, add </dev/null",
+        )?,
     };
-    work.id = Some(id.to_owned());
+    work.id.clone_from(&request.id);
     work.is_unchanged = true;
     let batch = work.batch.insert(batch);
     let corrections = script::parse_corrections(&input, &request.mark)?;
@@ -791,11 +913,6 @@ fn with_files_of(request: &Request, record: &Record, id: &str) -> Result<Request
 }
 
 fn check_paths(request: &Request) -> Result<Vec<Target>, Vec<Problem>> {
-    if request.files.is_empty() {
-        return Err(vec![Problem::usage(
-            "name the files to edit on the command line, as in: aed apply src/a.rs <<'AED'",
-        )]);
-    }
     let guard = Guard::new(request.root.as_deref(), request.allows_generated);
     let guard = guard.map_err(|problem| vec![problem])?;
     let mut problems = Vec::new();
@@ -807,7 +924,7 @@ fn check_paths(request: &Request) -> Result<Vec<Target>, Vec<Problem>> {
                 None => targets.push(target),
             },
             Err(mut problem) => {
-                if problem.code == Code::OutsideRoot {
+                if problem.code == Code::OutsideRoot && !request.takes_edits() {
                     problem.message += &root_hint(request, &guard);
                 }
                 problems.push(problem);
@@ -883,30 +1000,49 @@ fn name_hint(request: &Request, guard: &Guard) -> Option<String> {
     ))
 }
 
+fn add_root_hints(request: &Request, problems: &mut [Problem], is_kept: bool) {
+    let Ok(guard) = Guard::new(request.root.as_deref(), request.allows_generated) else {
+        return;
+    };
+    let hint = match is_kept {
+        true => name_hint(request, &guard).unwrap_or_default(),
+        false => root_hint(request, &guard),
+    };
+    for problem in problems {
+        if problem.code == Code::OutsideRoot {
+            problem.message += &hint;
+        }
+    }
+}
+
+fn root_of(files: &[PathBuf]) -> Option<PathBuf> {
+    let mut common: Option<PathBuf> = None;
+    for path in files {
+        let named = names::find(path).ok().flatten();
+        let path = named.as_ref().map_or(path, |named| &named.whole);
+        let mut parents = path.ancestors().skip(1);
+        let parent = parents.find_map(|parent| match parent.as_os_str().is_empty() {
+            true => std::fs::canonicalize(".").ok(),
+            false => std::fs::canonicalize(parent).ok(),
+        })?;
+        let common = common.get_or_insert_with(|| parent.clone());
+        while !parent.starts_with(&*common) {
+            if !common.pop() {
+                return None;
+            }
+        }
+    }
+    let common = plain(&common?);
+    common.parent().is_some().then_some(common)
+}
+
 fn root_hint(request: &Request, guard: &Guard) -> String {
     if let Some(hint) = name_hint(request, guard) {
         return hint;
     }
-    let mut common = guard.root().to_owned();
-    for path in &request.files {
-        let named = names::find(path).ok().flatten();
-        let path = named.as_ref().map_or(path, |named| &named.whole);
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty());
-        let Ok(parent) = std::fs::canonicalize(parent.unwrap_or(Path::new("."))) else {
-            return String::new();
-        };
-        while !parent.starts_with(&common) {
-            if !common.pop() {
-                return String::new();
-            }
-        }
-    }
-    let common = plain(&common);
-    if common.parent().is_none() {
+    let Some(common) = root_of(&request.files) else {
         return "; to allow another directory, add '--root DIR'".to_owned();
-    }
+    };
     if let Some(id) = &request.id {
         let mut request = request.clone();
         request.root = Some(common);
@@ -930,15 +1066,13 @@ fn root_hint(request: &Request, guard: &Guard) -> String {
     }
 }
 
-fn read_input_soon() -> Result<String, Vec<Problem>> {
+fn read_input_soon(hint: &'static str) -> Result<String, Vec<Problem>> {
     const MAX_WAIT: Duration = Duration::from_secs(10);
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || sender.send(read_input(EDITS)));
-    receiver.recv_timeout(MAX_WAIT).unwrap_or_else(|_| {
-        Err(vec![Problem::usage(
-            "no corrections arrived on standard input; to run the edits again as they are, add </dev/null",
-        )])
-    })
+    receiver
+        .recv_timeout(MAX_WAIT)
+        .unwrap_or_else(|_| Err(vec![Problem::usage(hint)]))
 }
 
 const EDITS: &str = "give the edits on standard input, as in: aed apply FILE <<'AED'. 'aed skills apply' explains the edits";

@@ -20,7 +20,9 @@ AED
   again.
 - `@@ drop 2` leaves edit 2 out. `@@ edit 3` adds one if there was no edit 3.
 - If only one edit did not fit, `@@ edit` can be left out.
-- Name all files, also those of the edits that were right.
+- Name all files, also those of the edits that were right. The printed command has them, also
+  those that the failed one had left out. If some are outside of the current directory, it has
+  `--root` with the directory to allow.
 - To run the same edits again, such as with one more file on the command line, give no input:
   `aed retry ID src/a.rs </dev/null`. If input stays open without any text, it gives up after 10
   seconds.
@@ -33,8 +35,8 @@ it fails again, the ID stays the same, and what you have corrected is kept.
 Edits are kept for 7 days, or until they are made. The ID belongs to one command, so several
 agents in one directory do not disturb each other. Nothing is kept by `aed diff` and
 `aed replace`, after exit code 6, if the input has a mistake that belongs to no edit, or if an
-edit names a protected file or one outside of the allowed directories. Then no
-`aed retry` command is printed: give the whole command again.
+edit names a protected file. Then no `aed retry` command is printed: give the whole command
+again.
 
 ## Arguments and options
 

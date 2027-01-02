@@ -10,7 +10,7 @@ use crate::code::{Code as Tree, Start};
 use crate::document::{Document, Patch, spliced};
 use crate::indent;
 use crate::plan::{Failed, MovedTo, Planner, Source, code_after, group, one, owner, plural};
-use crate::problem::{Code, Problem};
+use crate::problem::{Code, Problem, UNDECLARED};
 use crate::script::{Body, Named, Op, Place};
 
 type Lines = (usize, usize);
@@ -203,8 +203,8 @@ impl<'a> Planner<'a> {
                 match sources.position(|source| source.is_called(path)) {
                     Some(goal) => goal,
                     None => {
-                        let message = "is not among the files of the command line; add it there";
-                        return one(Problem::new(Code::UndeclaredFile, message).in_file(path));
+                        let problem = Problem::new(Code::UndeclaredFile, UNDECLARED);
+                        return one(problem.in_file(path));
                     }
                 }
             }

@@ -434,7 +434,11 @@ fn nothing_of_a_protected_file_is_kept() {
             vec!["a.txt"],
             "@@ file .env\n@@ replace\nAPI_KEY=sk-live-1\n@@ with\nx\n",
         ),
-        (vec!["a.txt"], "@@ file ../out.txt\n@@ append\nx\n"),
+        (
+            vec![],
+            "@@ file a.txt\n@@ append\nx\n@@ file .env\n@@ append\nsk-live-1\n",
+        ),
+        (vec![], "@@ file a.txt\n@@ move x to .env\n"),
         (vec!["a.txt", ".env"], "@@ file .env\n@@ append\nx\n"),
         (vec!["gen.rs"], "@@ replace\nfn b\n@@ with\nx\n"),
         (vec!["Cargo.lock"], "@@ append\nx\n"),
@@ -463,6 +467,75 @@ fn nothing_of_a_protected_file_is_kept() {
         "{}",
         refused.error
     );
+}
+
+#[test]
+fn files_that_are_not_on_the_command_line_are_in_the_printed_command() {
+    let files: [(&str, &[u8]); 2] = [("a.txt", b"a\n"), ("b c.txt", b"b\n")];
+    let edits = "@@ file a.txt\n@@ append\nx\n@@ file ./a.txt\n@@ replace\na\n@@ with\nA\n\
+                 @@ file n/new.txt\n@@ create\nnew\n";
+    let block = "a.txt\n<<<<<<< SEARCH\na\n=======\nA\n>>>>>>> REPLACE\n";
+    let patch = "*** Begin Patch\n*** Update File: a.txt\n@@\n-a\n+A\n*** End Patch\n";
+    for (input, named, expected) in [
+        (edits, &["a.txt", "n/new.txt"][..], "A\nx\n"),
+        (block, &["a.txt"], "A\n"),
+        (patch, &["a.txt"], "A\n"),
+    ] {
+        let workspace = Workspace::with(&files);
+        let output = workspace.apply(&[], input);
+        assert_eq!(output.exit, 2, "{}", output.text());
+        for file in named {
+            let message = format!("{file}: is not among the files of the command line");
+            assert!(output.error.contains(&message), "{}", output.error);
+        }
+        let args = workspace.retry_args(&output);
+        assert_eq!(args[2..], *named);
+        assert_eq!(workspace.text("a.txt"), "a\n");
+        let done = workspace.run(&args, "");
+        assert_eq!(done.exit, 0, "{}", done.text());
+        assert_eq!(workspace.text("a.txt"), expected);
+    }
+
+    let workspace = Workspace::with(&files);
+    let output = workspace.apply(&[], "@@ append\nx\n");
+    assert_eq!(output.exit, 2);
+    let mut args = workspace.retry_args(&output);
+    assert_eq!(args[2..], ["FILE"]);
+    args[2] = "b c.txt".to_owned();
+    assert_eq!(workspace.run(&args, "").exit, 0);
+    assert_eq!(workspace.text("b c.txt"), "b\nx\n");
+    let json = workspace.run(&["apply", "--json"], "@@ append\nx\n");
+    assert!(json.out.contains("\"retry\":null"), "{}", json.out);
+
+    let wrong = "@@ file a.txt\n@@ replace\na\n@@ file b c.txt\n@@ append\nx\n";
+    let output = workspace.apply(&[], wrong);
+    assert!(
+        output.error.contains("has no '@@ with'"),
+        "{}",
+        output.error
+    );
+    assert!(output.error.contains(" a.txt "), "{}", output.error);
+    assert!(
+        output.error.contains("correct only edit 1"),
+        "{}",
+        output.error
+    );
+
+    let failed = workspace.apply(&["a.txt"], "@@ delete\nzzz\n");
+    let args = workspace.retry_args(&failed);
+    let output = workspace.run(&args[..2], "");
+    assert_eq!(output.exit, 2);
+    assert_eq!(workspace.retry_args(&output), args);
+
+    for args in [&["apply"][..], &["diff"]] {
+        let output = workspace.run(args, "");
+        assert_eq!(output.exit, 2);
+        assert!(output.error.contains("name the files to edit"));
+        assert!(!output.error.contains("aed retry"), "{}", output.error);
+    }
+    let output = workspace.run(&["diff"], edits);
+    assert!(output.error.contains("n/new.txt: is not among"));
+    assert!(!output.error.contains("aed retry"), "{}", output.error);
 }
 
 #[cfg(unix)]

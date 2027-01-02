@@ -4,6 +4,8 @@ use serde::Serialize;
 
 use crate::nearest::Nearest;
 
+pub const UNDECLARED: &str = "is not among the files of the command line; add it there";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
     NotFound = 1,
