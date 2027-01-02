@@ -1,0 +1,39 @@
+$ BAD=1 gradle --no-daemon --rerun-tasks test
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.14.9/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :compileJava
+> Task :processResources NO-SOURCE
+> Task :classes
+> Task :compileTestJava
+> Task :processTestResources NO-SOURCE
+> Task :testClasses
+
+> Task :test FAILED
+
+CalcTest > prints STANDARD_OUT
+    2 tests completed, 1 failed
+
+CalcTest > prints PASSED
+
+CalcTest > bad FAILED
+    java.lang.AssertionError at CalcTest.java:8
+
+CalcTest > off SKIPPED
+
+CalcTest > adds PASSED
+
+CalcTest > onPurpose PASSED
+
+5 tests completed, 1 failed, 1 skipped
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':test'.
+> There were failing tests. See the report at: file:///repo/build/reports/tests/test/index.html
+
+* Try:
+> Run with --scan to get full insights.
+
+BUILD FAILED in 6s
+3 actionable tasks: 3 executed

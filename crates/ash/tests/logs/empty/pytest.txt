@@ -1,0 +1,3 @@
+$ pytest -q -k nothing test_ok.py
+
+16 deselected in 0.01s

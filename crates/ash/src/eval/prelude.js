@@ -1,4 +1,4 @@
-(call, print, note, here) => {
+(call, print, note, looked, here) => {
   const whole = (key, value) => (typeof value === 'string' ? value.toWellFormed() : value);
   const ask = (error, name, ...args) => call(name, JSON.stringify(args, whole), error);
   const send = (name, ...args) => ask(new Error(), name, ...args);
@@ -7,7 +7,7 @@
   const shaped = (what, value, members) => {
     const unknown = (target, key, receiver) => {
       if (typeof key === 'string' && !(key in target) && !['then', 'toJSON'].includes(key)) {
-        note(`${what} has no \`${key}\`; it has ${[...Object.keys(value), ...Object.keys(members)]
+        note(`${what} has no \`${key}\`; it has ${[...new Set([...Object.keys(value), ...Object.keys(members)])]
           .filter((name) => name !== 'toString').join(', ')}`);
       }
       return Reflect.get(target, key, receiver);
@@ -31,7 +31,8 @@
 
   const brief = (run) => {
     const out = linesOf(run.stdout);
-    const end = run.status === 'exited' ? `exit ${run.code}` : run.status;
+    const but = run.mismatch ? `exit 0, but ${run.mismatch}` : `exit ${run.code}`;
+    const end = run.status === 'exited' ? but : run.status;
     const head = [`#${run.run}`, near(run.dir), end, cut(out.at(-1) ?? '')].filter(Boolean).join(' ');
     if (run.code === 0 || run.code === null) return head;
     const tests = [...new Set(run.failedTests.map((test) => test.name))];
@@ -42,8 +43,25 @@
     const last = () => [...out.slice(0, -1), ...linesOf(run.stderr)].slice(-10).map((line) => cut(line));
     return [head, ...(why.length ? why : last())].join('\n  ');
   };
+  const unread = ['code', 'mismatch', 'status', 'signal', 'errors', 'moreErrors', 'failedTests',
+    'reasons', 'notes', 'stdout', 'stderr'];
+  const noticed = (value) => {
+    if (!value.code && !value.mismatch) return value;
+    for (const key of unread.filter((key) => key in value)) {
+      let own = value[key];
+      Object.defineProperty(value, key, {
+        get: () => {
+          looked(value.run, key);
+          return own;
+        },
+        set: (next) => { own = next; },
+      });
+    }
+    return value;
+  };
   const result = (value) =>
-    shaped('a result of ash.run', value, {
+    shaped('a result of ash.run', noticed(value), {
+      get mismatch() { return null; },
       get ok() { return this.code === 0; },
       get lines() { return linesOf(this.stdout); },
       get json() { return JSON.parse(this.stdout); },

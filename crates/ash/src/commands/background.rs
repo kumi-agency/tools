@@ -295,7 +295,7 @@ pub fn stop(context: &Context, args: StopArgs) -> Result<Response, Error> {
     let data = stopped.into_iter().map(|stopped| StoppedData {
         run: stopped.record.job.run,
         status: stopped.record.now().status,
-        exit_code: stopped.record.outcome.exit_code,
+        exit_code: stopped.record.outcome.code(),
         job: stopped.record.job.name,
         was_running: stopped.was_running,
         left_ended: stopped.left,
@@ -331,6 +331,8 @@ struct JobData {
     command: String,
     status: Status,
     exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mismatch: Option<String>,
     signal: Option<String>,
     pid: Option<u32>,
     duration_ms: u64,
@@ -354,7 +356,8 @@ pub fn status(context: &Context, id: &Id) -> Result<Response, Error> {
             .hide(&record.job.script.source())
             .into_owned(),
         status: target.outcome.status,
-        exit_code: target.outcome.exit_code,
+        exit_code: target.outcome.code(),
+        mismatch: target.mismatch(),
         signal: target.outcome.signal.clone(),
         pid: record.pid(),
         duration_ms: target.outcome.duration_ms,

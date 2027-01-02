@@ -1,0 +1,21 @@
+$ BAD=1 ruby test_unit.rb
+Loaded suite unit
+Started
+F
+===============================================================================
+Failure: test_b(B)
+test_unit.rb:4:in `test_b'
+     1: require 'test/unit'
+     2: class B < Test::Unit::TestCase
+     3:   def test_a; assert true; end
+  => 4:   def test_b; assert_equal 1, (ENV['BAD'] ? 2 : 1); end
+     5: end
+<1> expected but was
+<2>
+===============================================================================
+Finished in 0.008959932 seconds.
+-------------------------------------------------------------------------------
+2 tests, 2 assertions, 1 failures, 0 errors, 0 pendings, 0 omissions, 0 notifications
+50% passed
+-------------------------------------------------------------------------------
+223.22 tests/s, 223.22 assertions/s

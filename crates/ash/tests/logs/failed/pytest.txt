@@ -1,0 +1,21 @@
+$ pytest test_bad.py
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+Using --randomly-seed=814644610
+rootdir: /repo
+plugins: randomly-5.1.0, rerunfailures-16.7, xdist-3.9.0, cov-7.1.0
+collected 2 items
+
+test_bad.py F.                                                           [100%]
+
+=================================== FAILURES ===================================
+___________________________________ test_bad ___________________________________
+
+>   def test_bad(): assert 1 == 2
+                    ^^^^^^^^^^^^^
+E   assert 1 == 2
+
+test_bad.py:1: AssertionError
+=========================== short test summary info ============================
+FAILED test_bad.py::test_bad - assert 1 == 2
+========================= 1 failed, 1 passed in 0.04s ==========================

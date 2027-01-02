@@ -1,0 +1,14 @@
+$ mocha a.js
+
+
+  sum
+    ✔ adds
+    - pending FAILED
+1 failing
+    ✔ prints
+    ✔ retries
+
+
+  3 passing (10ms)
+  1 pending
+

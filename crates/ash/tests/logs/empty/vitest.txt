@@ -1,0 +1,10 @@
+$ vitest run --passWithNoTests nothing
+
+ RUN  v5.1.2 /repo
+
+No test files found, exiting with code 0
+
+filter: nothing
+include: **/*.{test,spec}.?(c|m)[jt]s?(x)
+exclude:  node_modules/**, **/node_modules/**, bad.test.js
+

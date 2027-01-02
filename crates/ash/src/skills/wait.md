@@ -6,7 +6,7 @@ ash wait api-build-7f3a --timeout 60s    # a job by its name, for a minute at mo
 ash wait 11 12                           # until both have ended
 ```
 
-- The output and the exit code are the same as if `ash run` had waited itself. With several, the
+- The output and the exit code are the same as if `ash run` had waited itself, also if it is `exit=0, but 1 test failed`. With several, the
   exit code is the first that is not 0, in the order given.
 - After `--timeout`, 110 seconds by default, it returns with 75 and shows the last lines. The
   command goes on, so you can call `ash wait` again. Exit code 124 is something else: the command

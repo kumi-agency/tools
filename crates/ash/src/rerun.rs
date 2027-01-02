@@ -21,14 +21,14 @@ use crate::targets::{Origin, Place, directory};
 use crate::text::{ash, command_line, listed};
 use crate::voice::name;
 
-const MAX_LOOKED_AT: usize = 200;
+pub const MAX_LOOKED_AT: usize = 200;
 const MAX_LOG_BYTES: u64 = 16 << 20;
 const MAX_CONTEXT: usize = 12;
 const MAX_REST: usize = 40;
 const MAX_GONE: usize = 20;
 const MAX_OTHERS: usize = 10;
 const MAX_LATEST: usize = 5;
-const MAX_END_BYTES: u64 = 256 << 10;
+pub const MAX_END_BYTES: u64 = 256 << 10;
 const MAX_SUMMARIES: usize = 10;
 const MAX_LINE: usize = 300;
 const MAX_NEW: usize = 4000;
@@ -56,9 +56,8 @@ fn report(
     first_run: u64,
     secrets: &Secrets,
 ) -> io::Result<Option<String>> {
-    let has_failed = |record: &Record| {
-        record.outcome.status == Status::Exited && record.outcome.exit_code != Some(0)
-    };
+    let has_failed =
+        |record: &Record| record.outcome.status == Status::Exited && !record.outcome.is_ok();
     if !has_failed(record) {
         return Ok(None);
     }
@@ -255,7 +254,7 @@ fn judge(record: &Record, session: &Session, first_run: u64) -> Judged {
     }
 }
 
-fn area<'a>(record: &'a Record, state: &'a State) -> Option<&'a Path> {
+pub fn area<'a>(record: &'a Record, state: &'a State) -> Option<&'a Path> {
     let dir = record.job.place.dir.as_path();
     let named = state.slots.values().map(|slot| slot.dir.as_path());
     let named = named.filter(|named| dir.starts_with(named));
@@ -413,7 +412,7 @@ fn has_run_before(record: &Record, rest: &Rest, session: &Session, first_run: u6
     records.any(|other| is_same(&other))
 }
 
-fn has_tested(record: &Record) -> bool {
+pub fn has_tested(record: &Record) -> bool {
     let end = fold::plain_end(record.job.log.as_path(), MAX_END_BYTES);
     end.is_ok_and(|(text, _)| text.lines().any(summary::is_of_tests))
 }

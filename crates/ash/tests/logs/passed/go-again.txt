@@ -1,0 +1,12 @@
+$ BAD=1 go test ./... || go test ./...
+--- FAIL: TestZ (0.00s)
+--- FAIL: TestEnv (0.00s)
+    a_test.go:4: no
+FAIL
+FAIL	example.com/demo	0.004s
+?   	example.com/demo/b	[no test files]
+ok  	example.com/demo/c	(cached)
+FAIL
+ok  	example.com/demo	(cached)
+?   	example.com/demo/b	[no test files]
+ok  	example.com/demo/c	(cached)

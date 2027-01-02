@@ -281,6 +281,8 @@ struct RunData {
     command: String,
     status: Status,
     exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mismatch: Option<String>,
     duration_ms: u64,
     silent_ms: Option<u64>,
 }
@@ -351,7 +353,8 @@ fn run_data(record: &Record) -> RunData {
         dir: job.place.dir.shown().into_owned(),
         command: target.secrets.hide(&job.script.source()).into_owned(),
         status: outcome.status,
-        exit_code: outcome.exit_code,
+        exit_code: outcome.code(),
+        mismatch: target.mismatch(),
         duration_ms: outcome.duration_ms,
         silent_ms: target.silent_ms(),
     }

@@ -68,4 +68,8 @@ pub mod targets;
 #[doc(hidden)]
 pub mod text;
 #[doc(hidden)]
+pub mod unresolved;
+#[doc(hidden)]
+pub mod verdict;
+#[doc(hidden)]
 pub mod voice;

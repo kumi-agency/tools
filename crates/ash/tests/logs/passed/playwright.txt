@@ -1,0 +1,34 @@
+$ playwright test
+
+Running 3 tests using 1 worker
+
+(node:1) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 t/a.spec.js:2:1 › a (1ms)
+  ✘  2 t/a.spec.js:2:22 › flaky (6ms)
+(node:1) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  3 t/a.spec.js:2:22 › flaky (retry #1) (6ms)
+  ✘  4 t/a.spec.js:3:1 › on purpose (5ms)
+
+
+  1) t/a.spec.js:2:22 › flaky ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 1
+    Received: 0
+
+      1 | const { test, expect } = require('@playwright/test');
+    > 2 | test('a', () => {}); test('flaky', ({}, info) => { expect(info.retry).toBe(1); });
+        |                                                                       ^
+      3 | test('on purpose', () => { test.fail(); expect(1).toBe(2); });
+      4 | if (process.env.BAD) test('bad', () => { expect(1).toBe(2); });
+      5 |
+        at /repo/t/a.spec.js:2:71
+
+    Error Context: test-results/a-flaky/error-context.md
+
+  1 flaky
+    t/a.spec.js:2:22 › flaky ───────────────────────────────────────────────────────────────────────
+  2 passed (941ms)

@@ -1,0 +1,8 @@
+$ go test -run XXX -bench . .
+goos: linux
+goarch: amd64
+pkg: example.com/demo
+cpu: Intel(R) Xeon(R) Processor @ 2.30GHz
+BenchmarkA-4   	1000000000	         0.2122 ns/op
+PASS
+ok  	example.com/demo	0.272s

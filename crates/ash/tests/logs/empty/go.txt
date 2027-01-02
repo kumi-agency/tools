@@ -1,0 +1,4 @@
+$ go test -run Nope ./...
+ok  	example.com/demo	(cached) [no tests to run]
+?   	example.com/demo/b	[no test files]
+ok  	example.com/demo/c	(cached) [no tests to run]

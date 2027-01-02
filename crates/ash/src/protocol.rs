@@ -10,6 +10,7 @@ use crate::config::Overrides;
 use crate::process::{self, FileId, Identity};
 use crate::targets::Place;
 use crate::text::Text;
+use crate::verdict::Mismatch;
 
 const MAX_FRAME: u32 = 64 << 20;
 
@@ -125,6 +126,8 @@ pub struct Outcome {
     pub notes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<Left>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mismatch: Option<Mismatch>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -175,11 +178,20 @@ impl Outcome {
             masked_failures: Vec::new(),
             notes: Vec::new(),
             left: Vec::new(),
+            mismatch: None,
         }
     }
 
     pub fn is_ok(&self) -> bool {
-        self.status == Status::Exited && self.exit_code == Some(0)
+        self.status == Status::Exited && self.code() == Some(0)
+    }
+
+    pub fn code(&self) -> Option<i32> {
+        let hides_failure = self.mismatch.as_ref().is_some_and(|found| found.has_failed);
+        match self.exit_code {
+            Some(0) if hides_failure => Some(1),
+            code => code,
+        }
     }
 }
 

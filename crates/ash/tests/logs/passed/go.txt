@@ -1,0 +1,4 @@
+$ go test ./...
+ok  	example.com/demo	(cached)
+?   	example.com/demo/b	[no test files]
+ok  	example.com/demo/c	(cached)

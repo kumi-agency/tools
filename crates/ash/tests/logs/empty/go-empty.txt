@@ -1,0 +1,2 @@
+$ go test ./b
+?   	example.com/demo/b	[no test files]

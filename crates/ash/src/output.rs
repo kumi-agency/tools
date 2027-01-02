@@ -11,6 +11,7 @@ use crate::model::exit;
 use crate::protocol::{Job, Left, Masked, Outcome, Status};
 use crate::secrets::{self, Secrets};
 use crate::text::{ash, ash_words, listed};
+use crate::unresolved::{self, Failing};
 use crate::voice::{self, command, name};
 
 const MAX_NOTE: usize = 600;
@@ -33,6 +34,7 @@ pub struct Target {
     pub repeats: Option<u64>,
     pub without: Vec<String>,
     pub changes: Option<String>,
+    pub also_failed: Vec<Failing>,
     pub is_chosen: bool,
     pub secrets: Secrets,
 }
@@ -50,7 +52,7 @@ pub fn exit_code(targets: &[Target], signal: Option<i32>) -> i32 {
 }
 
 fn code(outcome: &Outcome, signal: Option<i32>) -> i32 {
-    match (outcome.status, outcome.exit_code, signal) {
+    match (outcome.status, outcome.code(), signal) {
         (Status::Interrupted, _, Some(signal)) => exit::SIGNAL_BASE + signal,
         (_, Some(code), _) => code,
         _ => exit::FAILURE,
@@ -81,6 +83,7 @@ impl Target {
             repeats: None,
             without: Vec::new(),
             changes: None,
+            also_failed: Vec::new(),
             secrets: Secrets::of(&job.place),
         }
     }
@@ -121,7 +124,12 @@ impl Target {
     pub fn end(&self) -> String {
         let outcome = &self.outcome;
         match outcome.status {
-            Status::Exited => format!("exit={}", outcome.exit_code.unwrap_or_default()),
+            Status::Exited => {
+                let code = outcome.exit_code.unwrap_or_default();
+                let mismatch = outcome.mismatch.as_ref();
+                let but = mismatch.map_or(String::new(), |found| format!(", but {}", found.text));
+                format!("exit={code}{but}")
+            }
             Status::Signaled => {
                 format!("signal={}", outcome.signal.as_deref().unwrap_or("unknown"))
             }
@@ -188,6 +196,7 @@ impl Target {
                 command("stop", self.run, ""),
             ));
         }
+        notes.extend(unresolved::note(&self.also_failed));
         let cut = |note: String| {
             let note = self.secrets.hide(&note).replace('\n', " ");
             ard::budget::elide_middle(&note, MAX_NOTE).into_owned()
@@ -262,8 +271,24 @@ impl Target {
         }
     }
 
+    pub fn mismatch(&self) -> Option<String> {
+        let mismatch = self.outcome.mismatch.as_ref();
+        mismatch.map(|found| found.text.clone())
+    }
+
+    pub fn why_it_fails(&self) -> Option<String> {
+        let is_hidden = self.outcome.code() != self.outcome.exit_code;
+        is_hidden.then(|| match voice::is_own() {
+            true => format!(
+                "the exit code is 1 because of that; {} leaves it at 0",
+                ash("run --allow-failures")
+            ),
+            false => "the exit code is 1 because of that".to_owned(),
+        })
+    }
+
     fn render_ended(&self, max: usize) -> String {
-        let notes = self.notes().into_iter();
+        let notes = self.why_it_fails().into_iter().chain(self.notes());
         let notes: String = notes.map(|note| own_line(&note)).collect();
         let text = self.render_log(max, &notes);
         if let Some(changes) = &self.changes {
@@ -738,6 +763,8 @@ pub struct RunResult {
     pub dir: String,
     pub status: Status,
     pub exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mismatch: Option<String>,
     pub signal: Option<String>,
     pub duration_ms: u64,
     pub output: String,
@@ -758,6 +785,8 @@ pub struct RunResult {
     pub silent_ms: Option<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub masked_failures: Vec<Masked>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub also_failed: Vec<Failing>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
 }
@@ -820,8 +849,9 @@ pub fn json(
         status: target.outcome.status,
         exit_code: match target.outcome.status {
             Status::Interrupted => signal.map(|_| code(&target.outcome, signal)),
-            _ => target.outcome.exit_code,
+            _ => target.outcome.code(),
         },
+        mismatch: target.mismatch(),
         signal: target.outcome.signal.clone(),
         duration_ms: target.outcome.duration_ms,
         truncated: body.is_truncated,
@@ -833,6 +863,7 @@ pub fn json(
         reasons_left_out: body.reasons_left_out,
         log: target.log.to_string_lossy().into_owned(),
         masked_failures: target.outcome.masked_failures.clone(),
+        also_failed: target.also_failed.clone(),
         notes: target.notes_in_json(&body),
         output: body.text,
     });

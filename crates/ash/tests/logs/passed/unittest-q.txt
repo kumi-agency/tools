@@ -1,0 +1,7 @@
+$ python3 -m unittest test_u
+FAILED (failures=1)
+.xs
+----------------------------------------------------------------------
+Ran 3 tests in 0.002s
+
+OK (skipped=1, expected failures=1)

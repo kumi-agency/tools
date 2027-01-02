@@ -1,0 +1,10 @@
+$ python3 -m unittest -v test_u
+test_a (test_u.T.test_a) ... FAILED (failures=1)
+ok
+test_b (test_u.T.test_b) ... expected failure
+test_c (test_u.T.test_c) ... skipped 'FAIL'
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.001s
+
+OK (skipped=1, expected failures=1)

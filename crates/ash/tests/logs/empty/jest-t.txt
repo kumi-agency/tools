@@ -1,0 +1,6 @@
+$ jest -t nothing a.test.js
+Test Suites: 1 skipped, 0 of 1 total
+Tests:       5 skipped, 5 total
+Snapshots:   0 total
+Time:        0.347 s, estimated 1 s
+Ran all test suites matching a.test.js with tests matching "nothing".

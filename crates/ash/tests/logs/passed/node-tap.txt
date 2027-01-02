@@ -1,0 +1,53 @@
+$ node --test --test-reporter tap
+TAP version 13
+# \# fail 1
+# 1 failed in 0.02s
+# Subtest: a
+ok 1 - a
+  ---
+  duration_ms: 0.900601
+  type: 'test'
+  ...
+# Subtest: todo fails
+not ok 2 - todo fails # TODO
+  ---
+  duration_ms: 0.753833
+  type: 'test'
+  location: '/repo/a.test.mjs:2:22'
+  failureType: 'testCodeFailure'
+  error: '1 == 2'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 2
+  actual: 1
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///repo/a.test.mjs:2:72)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: skip
+ok 3 - skip # SKIP FAILED
+  ---
+  duration_ms: 0.118688
+  type: 'test'
+  ...
+# Subtest: prints
+ok 4 - prints
+  ---
+  duration_ms: 2.918941
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 1
+# todo 1
+# duration_ms 140.847332

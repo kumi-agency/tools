@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::cmdline::{Script, Simple, Step};
+use crate::cmdline::{Link, Script, Simple, Step};
 use crate::text::Text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -54,28 +54,49 @@ fn of_text(text: &str) -> Purpose {
 }
 
 pub fn all_of_text(text: &str) -> Vec<(Purpose, String)> {
-    const KEYWORDS: [&str; 9] = [
-        "do", "then", "else", "elif", "if", "while", "until", "!", "exec",
-    ];
     let text = without_documents(text);
     let parts = text.split(['\n', ';', '|', '&', '(', ')', '{', '}', '`']);
-    let words = parts.map(|part| {
-        let words = part.split_whitespace();
-        let words = words.map(|word| word.trim_matches(['"', '\'']));
-        let is_before =
-            |word: &&str| word.is_empty() || KEYWORDS.contains(word) || is_assignment(word);
-        words.skip_while(is_before).collect::<Vec<_>>()
-    });
-    let is_command = |words: &Vec<&str>| {
-        let first = words.first();
-        first.is_some_and(|first| {
-            !first.starts_with('#') && !["for", "case", "done", "fi", "esac"].contains(first)
-        })
-    };
-    let words = words.filter(is_command);
+    let words = parts.filter_map(words_of);
     words
         .map(|words| (of_words(&words), title_of(&words)))
         .collect()
+}
+
+pub fn pipelines_of_text(text: &str) -> Vec<(Link, Vec<Vec<String>>)> {
+    let text = without_documents(text);
+    let text = text.replace("2>&1", " ").replace("&>", " > ");
+    let text = text.replace("&&", "\u{1}").replace("||", "\u{2}");
+    let mut found = Vec::new();
+    let mut link = Link::Always;
+    let ends = ['\n', ';', '&', '(', ')', '{', '}', '`', '\u{1}', '\u{2}'];
+    for part in text.split_inclusive(ends) {
+        let commands = part.trim_end_matches(ends).split('|').map(words_of);
+        let owned = |words: Vec<&str>| words.into_iter().map(str::to_owned).collect();
+        let commands: Vec<Option<Vec<String>>> = commands.map(|words| words.map(owned)).collect();
+        if commands[0].is_some() {
+            found.push((link, commands.into_iter().flatten().collect()));
+        }
+        link = match part.chars().next_back() {
+            Some('\u{1}') => Link::IfOk,
+            Some('\u{2}') => Link::IfFailed,
+            _ => Link::Always,
+        };
+    }
+    found
+}
+
+fn words_of(part: &str) -> Option<Vec<&str>> {
+    const KEYWORDS: [&str; 9] = [
+        "do", "then", "else", "elif", "if", "while", "until", "!", "exec",
+    ];
+    let words = part.split_whitespace();
+    let words = words.map(|word| word.trim_matches(['"', '\'']));
+    let is_before = |word: &&str| word.is_empty() || KEYWORDS.contains(word) || is_assignment(word);
+    let words: Vec<&str> = words.skip_while(is_before).collect();
+    let first = words.first()?;
+    let is_command =
+        !first.starts_with('#') && !["for", "case", "done", "fi", "esac"].contains(first);
+    is_command.then_some(words)
 }
 
 fn without_documents(text: &str) -> String {
@@ -155,6 +176,13 @@ fn is_check(part: &str) -> bool {
         .iter()
         .any(|end| part.ends_with(end));
     has(CHECKS, part) || ((is_joined || part.starts_with("test")) && !has(NO, part))
+}
+
+pub fn is_named_as_test(name: &str) -> bool {
+    const TESTS: &str = " check doctest e2e integration nextest regression smoke spec specs test \
+        tested testing tests unit verify ";
+    let is_test = |part: &String| has(TESTS, part) || part.ends_with("test") && is_check(part);
+    parts(name).iter().any(is_test)
 }
 
 fn judge(name: &str) -> Purpose {
@@ -262,20 +290,71 @@ fn after_options<'a, 'b>(words: &'a [&'b str], values: &str) -> &'a [&'b str] {
     words.get(at..).unwrap_or_default()
 }
 
-fn of_words(words: &[&str]) -> Purpose {
-    let Some((program, args)) = words.split_first() else {
-        return Other;
-    };
+pub fn name_of(program: &str) -> &str {
     let file = Path::new(program)
         .file_name()
         .and_then(|name| name.to_str());
     let name = file.unwrap_or_default();
-    let name = name.strip_suffix(".exe").unwrap_or(name);
-    if let Some((_, values)) = STARTERS.iter().find(|(starter, _)| *starter == name) {
-        let mut rest = after_options(args, values);
-        if ["timeout", "gtimeout"].contains(&name) {
-            rest = rest.get(1..).unwrap_or_default();
-        }
+    let ends = [".exe", ".cmd"];
+    let mut ends = ends.iter().filter_map(|end| name.strip_suffix(end));
+    ends.next().unwrap_or(name)
+}
+
+fn after_starter<'a, 'b>(name: &str, args: &'a [&'b str]) -> Option<&'a [&'b str]> {
+    let (_, values) = STARTERS.iter().find(|(starter, _)| *starter == name)?;
+    let rest = after_options(args, values);
+    Some(match ["timeout", "gtimeout"].contains(&name) {
+        true => rest.get(1..).unwrap_or_default(),
+        false => rest,
+    })
+}
+
+fn after_runner<'a, 'b>(name: &str, args: &'a [&'b str]) -> Option<&'a [&'b str]> {
+    if !has(RUNNERS, name) {
+        return None;
+    }
+    let words = plain(args, VALUES);
+    let is_start = |word: &&&str| ["exec", "x", "dlx", "run"].contains(*word);
+    let has_scripts = ["npm", "pnpm", "yarn"].contains(&name);
+    let verb = words.first().filter(is_start)?;
+    if has_scripts && *verb == "run" {
+        return None;
+    }
+    let at = args.iter().position(|arg| arg == verb).unwrap_or(0);
+    let rest = after_options(&args[at + 1..], " -n -p --package --with --extra ");
+    Some(match name {
+        "direnv" => rest.get(1..).unwrap_or_default(),
+        _ => rest,
+    })
+}
+
+fn on_a_node<'a, 'b>(name: &str, args: &'a [&'b str]) -> Option<&'a [&'b str]> {
+    let is_run = name == "arc" && args.first() == Some(&"run");
+    let at = args
+        .iter()
+        .position(|arg| *arg == "--")
+        .filter(|_| is_run)?;
+    Some(&args[at + 1..])
+}
+
+pub fn started<'a, 'b>(words: &'a [&'b str]) -> &'a [&'b str] {
+    let Some((program, args)) = words.split_first() else {
+        return words;
+    };
+    let name = name_of(program);
+    let rest = after_starter(name, args).or_else(|| after_runner(name, args));
+    match rest.or_else(|| on_a_node(name, args)) {
+        Some(rest) => started(rest),
+        None => words,
+    }
+}
+
+pub fn of_words(words: &[&str]) -> Purpose {
+    let Some((program, args)) = words.split_first() else {
+        return Other;
+    };
+    let name = name_of(program);
+    if let Some(rest) = after_starter(name, args).or_else(|| on_a_node(name, args)) {
         return of_words(rest);
     }
     let own = args.iter().take_while(|arg| **arg != "--");
@@ -286,23 +365,11 @@ fn of_words(words: &[&str]) -> Purpose {
     {
         return Other;
     }
-    if has(RUNNERS, name) {
-        let words = plain(args, VALUES);
-        let is_start = |word: &&str| ["exec", "x", "dlx", "run"].contains(word);
-        let has_scripts = ["npm", "pnpm", "yarn"].contains(&name);
-        if let Some(verb) = words.first().filter(|word| is_start(word))
-            && !(has_scripts && *verb == "run")
-        {
-            let at = args.iter().position(|arg| arg == verb).unwrap_or(0);
-            let mut rest = after_options(&args[at + 1..], " -n -p --package --with --extra ");
-            if name == "direnv" {
-                rest = rest.get(1..).unwrap_or_default();
-            }
-            return match rest.first().map(|task| judge(task)) {
-                Some(purpose @ (Check | Act)) => purpose,
-                _ => of_words(rest),
-            };
-        }
+    if let Some(rest) = after_runner(name, args) {
+        return match rest.first().map(|task| judge(task)) {
+            Some(purpose @ (Check | Act)) => purpose,
+            _ => of_words(rest),
+        };
     }
     if has(INTERPRETERS, name) || name.starts_with("python3.") {
         return of_interpreter(name, args);
@@ -591,6 +658,7 @@ mod tests {
                 "ls | xargs -n 1 shellcheck",
                 "pixi run test",
                 "forge test",
+                "arc run -n linux -C api -- cargo test",
             ],
         );
     }
@@ -672,6 +740,8 @@ mod tests {
                 "perl -pi -e s/a/b/ c",
                 "sh -c 'cargo test && git push'",
                 "./gradlew publishToMavenLocal",
+                "arc push . linux:api",
+                "arc run -n linux -- git push",
             ],
         );
     }
@@ -696,6 +766,7 @@ mod tests {
                 "node -e 'test()'",
                 "docker run --rm img",
                 "./target/debug/a in.txt",
+                "arc run -n linux -- ./run",
             ],
         );
     }

@@ -9,7 +9,9 @@ use ash::model::Error;
 use ash::output::Target;
 use ash::protocol::Job;
 use ash::rerun;
+use ash::session::{Session, State};
 use ash::text::ash;
+use ash::unresolved::{self, Failing};
 
 use super::background::{begin, not_set};
 use super::run::execute;
@@ -20,11 +22,8 @@ pub fn again(context: &Context, args: AgainArgs, called_at: Instant) -> Result<R
     let given = args.how.limits(&context.limits)?;
     let session = context.session()?;
     let state = session.state()?;
-    let chosen = rerun::chosen(
-        &args.which.unwrap_or(rerun::Which::Latest),
-        &session,
-        &state,
-    )?;
+    let which = args.which.unwrap_or(rerun::Which::Latest);
+    let chosen = rerun::chosen(&which, &session, &state)?;
     let records = chosen.records.into_iter();
     let jobs: Vec<Job> = records.map(|record| record.job).collect();
     let places = jobs.iter().map(|job| rerun::place(job, &state));
@@ -94,6 +93,21 @@ pub fn again(context: &Context, args: AgainArgs, called_at: Instant) -> Result<R
             for (target, job) in targets.iter_mut().zip(&jobs) {
                 mark(target, job);
             }
+            targets[0].also_failed = also_failed(&which, targets, &session, &state);
         },
     )
+}
+
+fn also_failed(
+    which: &rerun::Which,
+    targets: &[Target],
+    session: &Session,
+    state: &State,
+) -> Vec<Failing> {
+    let new: Vec<u64> = targets.iter().map(|target| target.run).collect();
+    unresolved::besides(&new, session, state, |record| match which {
+        rerun::Which::Latest => session.is_own(&record.job),
+        rerun::Which::In(_) => true,
+        rerun::Which::Run(_) => false,
+    })
 }

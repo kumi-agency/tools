@@ -2,6 +2,7 @@ mod host;
 pub mod kept;
 mod names;
 mod tools;
+mod unchecked;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
@@ -31,6 +32,7 @@ pub use host::Command;
 use host::{Answer, Failure, Host, Message, Op};
 use kept::Journal;
 use tools::Scope;
+pub use unchecked::Unchecked;
 
 const MAX_STACK: usize = 1 << 20;
 const MAX_CONSOLE: usize = 16 << 20;
@@ -78,6 +80,21 @@ pub struct Outcome {
     pub wanted_edit: Option<String>,
     pub reused: Vec<u64>,
     pub printed: u64,
+    pub unchecked: Vec<Unchecked>,
+}
+
+impl Outcome {
+    pub fn hides_failure(&self) -> bool {
+        let hides = |run: &Unchecked| run.has_failed && run.is_test_or_build && !run.is_known;
+        matches!(self.end, End::Returned(_)) && self.unchecked.iter().any(hides)
+    }
+
+    pub fn exit_code(&self) -> i32 {
+        match self.hides_failure() {
+            true => 1,
+            false => self.end.exit_code(),
+        }
+    }
 }
 
 struct Shared {
@@ -185,6 +202,10 @@ pub fn run(
     let wanted_edit = host.wanted_edit.take();
     let reused = std::mem::take(&mut host.journal.reused);
     let warnings = std::mem::take(&mut host.warnings);
+    let unchecked = match &end {
+        End::Signal(_) => Vec::new(),
+        end => host.unchecked(matches!(end, End::Failed(_))),
+    };
     let (secrets, printed) = (host.secrets.clone(), host.printed);
     let (stopped, left) = host.end(&messages);
     let mut shared = shared.borrow_mut();
@@ -203,6 +224,7 @@ pub fn run(
         wanted_edit,
         reused,
         printed,
+        unchecked,
     };
     Ok(match secrets.is_empty() {
         true => outcome,
@@ -222,6 +244,9 @@ fn without_secrets(mut outcome: Outcome, secrets: &Secrets) -> Outcome {
     outcome.console = secrets.hide(&outcome.console).into_owned();
     for command in outcome.stopped.iter_mut().chain(&mut outcome.left) {
         command.command = secrets.hide(&command.command).into_owned();
+    }
+    for run in &mut outcome.unchecked {
+        run.command = secrets.hide(&run.command).into_owned();
     }
     if secrets.was_seen() {
         outcome.notes.push(secrets::note().to_owned());
@@ -342,6 +367,12 @@ impl<'js> Engine<'_, 'js> {
                 remarks.push(text);
             }
         };
+        let shared = Rc::clone(self.shared);
+        let read = move |run: u64, key: String| {
+            if let Some(host) = &mut shared.borrow_mut().host {
+                host.results.read(run, &key);
+            }
+        };
         let here = self.script.place.dir.shown().into_owned();
         let mut options = EvalOptions::default();
         options.filename = Some("ash".to_owned());
@@ -352,6 +383,7 @@ impl<'js> Engine<'_, 'js> {
             Function::new(self.ctx.clone(), call)?,
             Function::new(self.ctx.clone(), print)?,
             Function::new(self.ctx.clone(), note)?,
+            Function::new(self.ctx.clone(), read)?,
             here,
         ))
     }

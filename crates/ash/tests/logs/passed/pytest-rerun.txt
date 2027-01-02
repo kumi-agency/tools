@@ -1,0 +1,18 @@
+$ pytest --reruns 3 test_flaky.py test_ok.py
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0
+Using --randomly-seed=4100953965
+rootdir: /repo
+plugins: randomly-5.1.0, rerunfailures-16.7, xdist-3.9.0, cov-7.1.0
+collected 17 items
+
+test_ok.py ..s.....x.......                                              [ 94%]
+test_flaky.py RR.                                                        [100%]
+
+=============================== warnings summary ===============================
+test_ok.py::test_dep
+  /repo/test_ok.py:4: DeprecationWarning: FAILED is deprecated, use failed
+    def test_dep(): warnings.warn("FAILED is deprecated, use failed", DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+========= 15 passed, 1 skipped, 1 xfailed, 1 warning, 2 rerun in 0.06s =========

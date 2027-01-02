@@ -1,0 +1,26 @@
+$ BAD=1 deno test --allow-env
+running 4 tests from ./a_test.ts
+a ... ok (397µs)
+s ... ignored (0ms)
+prints ...
+------- output -------
+FAILED | 0 passed | 1 failed (1ms)
+----- output end -----
+prints ... ok (333µs)
+bad ... FAILED (6ms)
+
+ ERRORS 
+
+bad => ./a_test.ts:2:31
+error: Error: no
+if (Deno.env.get("BAD")) Deno.test("bad", () => { throw new Error("no"); });
+                                                        ^
+    at file:///repo/a_test.ts:2:57
+
+ FAILURES 
+
+bad => ./a_test.ts:2:31
+
+FAILED | 2 passed | 1 failed | 1 ignored (12ms)
+
+error: Test failed

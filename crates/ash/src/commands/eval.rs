@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use ash::config::variable;
 use ash::config::{self, Config, Overrides};
 use ash::eval::kept::{self, Call, How, Kept};
-use ash::eval::{self, Command, End, Script};
+use ash::eval::{self, Command, End, Script, Unchecked};
 use ash::fold::{cut, plural};
 use ash::input;
 use ash::model::{Envelope, Error, ErrorCode};
@@ -33,6 +33,8 @@ struct EvalData {
     script: Option<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     reused: Vec<u64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unchecked: Vec<Unchecked>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     notes: Vec<String>,
 }
@@ -142,6 +144,7 @@ fn notes(outcome: &eval::Outcome, kept: Option<&Kept>) -> Vec<String> {
         };
         notes.push(format!("ended with the script: {count}: {names}{hint}"));
     }
+    notes.extend(unchecked(outcome));
     if !outcome.left.is_empty() {
         let names = names(&outcome.left, |command| {
             let run = command.run.map(|run| run.to_string());
@@ -178,6 +181,32 @@ fn notes(outcome: &eval::Outcome, kept: Option<&Kept>) -> Vec<String> {
         ));
     }
     notes.extend(kept.and_then(|kept| how_to_go_on(outcome, kept)));
+    notes
+}
+
+fn unchecked(outcome: &eval::Outcome) -> Vec<String> {
+    let (failed, others): (Vec<&Unchecked>, Vec<&Unchecked>) =
+        outcome.unchecked.iter().partition(|run| run.has_failed);
+    let list = |runs: &[&Unchecked]| {
+        names(runs, |run| {
+            let command = run.command.replace('\n', " ");
+            format!("#{} {} ({})", run.run, cut(&command, 60), run.result)
+        })
+    };
+    let mut notes = Vec::new();
+    if !failed.is_empty() {
+        let exit = match outcome.hides_failure() {
+            true => "; the exit code is 1 because of that, unless the script reads `ok` or `code`",
+            false => "",
+        };
+        let failed = list(&failed);
+        notes.push(format!(
+            "failed, but the script has not looked: {failed}{exit}"
+        ));
+    }
+    if !others.is_empty() {
+        notes.push(list(&others));
+    }
     notes
 }
 
@@ -316,7 +345,7 @@ fn plan(mut args: EvalArgs, context: &Context, session: &Session) -> Result<Plan
     Ok(Plan { code, how, calls })
 }
 
-fn names(commands: &[Command], name: impl Fn(&Command) -> String) -> String {
+fn names<T>(commands: &[T], name: impl Fn(&T) -> String) -> String {
     let names: Vec<_> = commands.iter().take(MAX_NAMED).map(name).collect();
     match commands.len().saturating_sub(MAX_NAMED) {
         0 => names.join(", "),
@@ -338,7 +367,7 @@ fn as_text(
     max: Option<usize>,
 ) -> Response {
     let mut notes = notes(&outcome, kept);
-    let exit = outcome.end.exit_code();
+    let exit = outcome.exit_code();
     let (text, kind) = match outcome.end {
         End::Returned(Some(value)) => {
             if !outcome.console.is_empty() {
@@ -385,7 +414,7 @@ fn cut_to(text: &str, max: usize) -> String {
 }
 
 fn as_json(outcome: eval::Outcome, session: &Session, kept: Option<&Kept>, max: usize) -> Response {
-    let exit = outcome.end.exit_code();
+    let exit = outcome.exit_code();
     let mut left = max;
     let mut log = None;
     let mut truncated = outcome.is_console_cut;
@@ -419,6 +448,7 @@ fn as_json(outcome: eval::Outcome, session: &Session, kept: Option<&Kept>, max: 
         left: outcome.left,
         script: kept.map(|kept| kept.number),
         reused: outcome.reused,
+        unchecked: outcome.unchecked,
         notes: outcome.notes,
     };
     let envelope = Envelope {

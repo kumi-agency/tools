@@ -1,0 +1,39 @@
+$ cargo build --features broken || cargo build
+   Compiling demo v0.1.0 (/repo)
+warning: use of deprecated function `old`: FAILED
+ --> src/lib.rs:7:19
+  |
+7 | pub fn caller() { old() }
+  |                   ^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+error[E0308]: mismatched types
+ --> src/lib.rs:9:21
+  |
+9 | pub fn x() -> u32 { "a" }
+  |               ---   ^^^ expected `u32`, found `&str`
+  |               |
+  |               expected `u32` because of return type
+
+For more information about this error, try `rustc --explain E0308`.
+warning: `demo` (lib) generated 1 warning
+error: could not compile `demo` (lib) due to 1 previous error; 1 warning emitted
+warning: use of deprecated function `old`: FAILED
+ --> src/lib.rs:7:19
+  |
+7 | pub fn caller() { old() }
+  |                   ^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: function `unused` is never used
+ --> src/lib.rs:5:4
+  |
+5 | fn unused() {}
+  |    ^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `demo` (lib) generated 2 warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s

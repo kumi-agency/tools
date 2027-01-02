@@ -6,7 +6,7 @@ ash run -C api 'cargo build && cargo test'               # a command line
 ash run --shell 'for f in *.rs; do wc -l "$f"; done'     # a text for the shell
 ```
 
-- After `--`, everything is passed on as it is, even `'$HOME'` or `'&&'`. Only `KEY=VALUE` before the program sets a variable.
+- After `--`, everything is passed on as it is, even `'$HOME'`. Only `KEY=VALUE` before the program sets a variable.
 - A single argument without `--` is a command line. `ash` reads it by itself, the same way on
   every system.
 - `--shell` runs `sh -c` on Unix and `cmd /C` on Windows.
@@ -23,8 +23,7 @@ ash run --shell 'for f in *.rs; do wc -l "$f"; done'     # a text for the shell
 - `'...'`, `"..."`, `\`: Quotes. Before a letter, `\` stays as it is, as in `.\x.exe`.
 
 Everything else is refused, and nothing runs: `$VAR`, `$(...)`, `*`, `?`, `~`, `{a,b}`, `&`, `( )`,
-`!`, `#`, heredocs, `if`, `for`, `cd`, `export` and the like. The message has the command to use
-instead.
+`!`, `#`, heredocs, `if`, `for`, `cd`, `export` and the like. The message says what to use.
 
 ## Input
 
@@ -50,9 +49,9 @@ ash run -C api -C web 'python3 - < /tmp/check.py'    # one file for several dire
 ash run -C api -C web -- git status --short
 ```
 
-All are checked before anything runs. They run at the same time, 4 at most, and `-j 1` runs one
-after the other. The output comes in the order of the command line, never mixed. One failure does
-not stop the others, unless you add `--fail-fast`.
+All are checked before anything runs. They run at the same time, 4 at most, and with `-j 1` one
+after the other. The output comes in their order, never mixed. A failure stops
+the others only with `--fail-fast`.
 
 With names of `ash bind`, `ash @api -- cargo test` runs in one of them with its variables, and
 `ash @all -- git status` in all. `-s api` and `-C @api` do the same, and `-C @api/src` is below it.
@@ -77,8 +76,8 @@ several lines. A `$` or a `\` elsewhere is refused. The message names the line.
 - Up to 2000 characters are shown whole, without colours.
 - Of a longer failure, you see the lines that look like errors with what belongs to them, and the
   end. If no line looks like one, `ash` says so.
-- Every failed test that the log names is shown, or listed with its line. If there is no room, the
-  last line says how many are missing.
+- Every failed test that the log names is shown, or listed with its line. The last line says how many
+  have no room.
 - Many failed tests, as of pytest, are listed with their lines in the log, those with the same
   reason together above it. If not all reasons fit, each has its first line.
 - `[ash: result file]` and the lines with `|` below it have the reason from the XML files of Gradle
@@ -92,10 +91,10 @@ several lines. A `$` or a `\` elsewhere is refused. The message names the line.
 - `[ash: 24 more like this: src/a.rs:2:15, 3:15]` has the places of
   the same warning.
 - What only `ard` or `aed` print is shown as it is, up to 30000 characters for the whole call.
-- If the same command has failed here before, only the failures that are new or different are shown,
-  and one line for each of the others. `--full` shows all, and `ash skills again` explains it.
+- If the same command has failed here before, only what is new or different is shown, and one line
+  for each of the others. `--full` shows all, and `ash skills again` explains it.
 
-`exit=N` in the first line becomes `timeout`, `signal=SIGSEGV`, `spawn-error` (not found or
+`exit=0, but 1 test failed` is a failure: `ash skills rules`. `exit=N` in the first line becomes `timeout`, `signal=SIGSEGV`, `spawn-error` (not found or
 not executable), `interrupted`, `stopped` (by `ash stop` or `ash end`),
 `cancelled` (by `--fail-fast`), `output-limit` (more than 1 GB) or `lost` (see `ash skills
 status`). With `--json`, it is `status`.

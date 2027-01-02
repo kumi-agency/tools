@@ -26,6 +26,7 @@ use crate::results;
 use crate::session::{LOCK, first_run, id_of, now_ms};
 use crate::targets::Variables;
 use crate::text::Text;
+use crate::verdict::{self, Mismatch};
 use crate::voice;
 
 pub const COMMAND: &str = "__supervise";
@@ -316,7 +317,8 @@ fn run(index: usize, job: &Job, fail_fast: bool, shared: &Mutex<Shared>) {
         None => {
             let started_at = SystemTime::now();
             let mut outcome = execute(index, job, &log, shared, sender, events);
-            let has_failed = outcome.exit_code != Some(0) || !outcome.masked_failures.is_empty();
+            outcome.mismatch = mismatch(job, &log, &outcome);
+            let has_failed = !outcome.is_ok() || !outcome.masked_failures.is_empty();
             if outcome.status == Status::Exited && has_failed {
                 let collect = AssertUnwindSafe(|| results::collect(&log, started_at));
                 outcome
@@ -344,6 +346,15 @@ fn run(index: usize, job: &Job, fail_fast: bool, shared: &Mutex<Shared>) {
     entry.record.outcome = outcome;
     entry.save();
     entry.standing = Standing::Ended;
+}
+
+fn mismatch(job: &Job, log: &Path, outcome: &Outcome) -> Option<Mismatch> {
+    if outcome.status != Status::Exited || outcome.exit_code != Some(0) {
+        return None;
+    }
+    let find = AssertUnwindSafe(|| verdict::of(&job.script, log));
+    let found = panic::catch_unwind(find).ok().flatten();
+    found.filter(|found| !(found.has_failed && job.options.allow_failures))
 }
 
 fn execute(

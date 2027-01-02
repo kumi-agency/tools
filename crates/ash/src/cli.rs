@@ -262,6 +262,12 @@ pub struct HowArgs {
     pub fail_fast: bool,
 
     #[arg(
+        help = "Return 0 if the command does, even if a test or build in it has failed. `ash again` keeps it"
+    )]
+    #[arg(long)]
+    pub allow_failures: bool,
+
+    #[arg(
         help = "Characters shown of all commands together [env: ASH_MAX_TOTAL_CHARS] [default: 24000]"
     )]
     #[arg(long, value_name = "N", value_parser = parse_limit)]
@@ -298,6 +304,7 @@ impl HowArgs {
             detach_after,
             timeout: self.timeout,
             fail_fast: self.fail_fast,
+            allow_failures: self.allow_failures,
             ..shared.clone()
         })
     }

@@ -1,0 +1,30 @@
+$ mocha a.js bad.js
+
+
+  1) bad
+  ✔ good
+  sum
+    ✔ adds
+    - pending FAILED
+1 failing
+    ✔ prints
+    ✔ retries
+
+
+  4 passing (15ms)
+  1 pending
+  1 failing
+
+  1) bad:
+
+      AssertionError [ERR_ASSERTION]: 1 == 2
+      + expected - actual
+
+      -1
+      +2
+      
+      at Context.<anonymous> (bad.js:1:58)
+      at process.processImmediate (node:internal/timers:484:21)
+
+
+

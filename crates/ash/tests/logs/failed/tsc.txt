@@ -1,0 +1,4 @@
+$ tsc --ignoreConfig --strict --noEmit --types  bad.ts
+error TS2688: Cannot find type definition file for 'bad.ts'.
+  The file is in the program because:
+    Entry point of type library 'bad.ts' specified in compilerOptions

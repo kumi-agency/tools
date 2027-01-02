@@ -1,0 +1,72 @@
+$ BAD=1 playwright test
+
+Running 4 tests using 1 worker
+
+(node:1) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 t/a.spec.js:2:1 › a (2ms)
+  ✘  2 t/a.spec.js:2:22 › flaky (6ms)
+(node:1) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  3 t/a.spec.js:2:22 › flaky (retry #1) (5ms)
+  ✘  4 t/a.spec.js:3:1 › on purpose (5ms)
+  ✘  5 t/a.spec.js:4:22 › bad (4ms)
+(node:1) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✘  6 t/a.spec.js:4:22 › bad (retry #1) (8ms)
+
+
+  1) t/a.spec.js:4:22 › bad ────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      2 | test('a', () => {}); test('flaky', ({}, info) => { expect(info.retry).toBe(1); });
+      3 | test('on purpose', () => { test.fail(); expect(1).toBe(2); });
+    > 4 | if (process.env.BAD) test('bad', () => { expect(1).toBe(2); });
+        |                                                    ^
+      5 |
+        at /repo/t/a.spec.js:4:52
+
+    Error Context: test-results/a-bad/error-context.md
+
+    Retry #1 ───────────────────────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      2 | test('a', () => {}); test('flaky', ({}, info) => { expect(info.retry).toBe(1); });
+      3 | test('on purpose', () => { test.fail(); expect(1).toBe(2); });
+    > 4 | if (process.env.BAD) test('bad', () => { expect(1).toBe(2); });
+        |                                                    ^
+      5 |
+        at /repo/t/a.spec.js:4:52
+
+    Error Context: test-results/a-bad-retry1/error-context.md
+
+  2) t/a.spec.js:2:22 › flaky ──────────────────────────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 1
+    Received: 0
+
+      1 | const { test, expect } = require('@playwright/test');
+    > 2 | test('a', () => {}); test('flaky', ({}, info) => { expect(info.retry).toBe(1); });
+        |                                                                       ^
+      3 | test('on purpose', () => { test.fail(); expect(1).toBe(2); });
+      4 | if (process.env.BAD) test('bad', () => { expect(1).toBe(2); });
+      5 |
+        at /repo/t/a.spec.js:2:71
+
+    Error Context: test-results/a-flaky/error-context.md
+
+  1 failed
+    t/a.spec.js:4:22 › bad ─────────────────────────────────────────────────────────────────────────
+  1 flaky
+    t/a.spec.js:2:22 › flaky ───────────────────────────────────────────────────────────────────────
+  2 passed (1.3s)

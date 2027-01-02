@@ -1,0 +1,72 @@
+$ cargo nextest run --features bad --no-fail-fast
+warning: use of deprecated function `old`: FAILED
+ --> src/lib.rs:7:19
+  |
+7 | pub fn caller() { old() }
+  |                   ^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: function `unused` is never used
+ --> src/lib.rs:5:4
+  |
+5 | fn unused() {}
+  |    ^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `demo` (lib) generated 2 warnings
+warning: `demo` (lib test) generated 2 warnings (2 duplicates)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+────────────
+ Nextest run ID 112795a9-3293-41ea-a515-fe66d9c7d8c4 with nextest profile: default
+    Starting 6 tests across 2 binaries (1 test skipped)
+        FAIL [   0.012s] (1/6) demo tests::bad
+  stdout ───
+
+    running 1 test
+    test tests::bad ... FAILED
+
+    failures:
+
+    failures:
+        tests::bad
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'tests::bad' (29981) panicked at src/lib.rs:17:24:
+    assertion `left == right` failed
+      left: 1
+     right: 2
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   0.024s] (2/6) demo tests::panics
+        PASS [   0.028s] (3/6) demo tests::says
+        FAIL [   0.014s] (4/6) demo::more bad_too
+  stdout ───
+
+    running 1 test
+    test bad_too ... FAILED
+
+    failures:
+
+    failures:
+        bad_too
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'bad_too' (30013) panicked at tests/more.rs:3:24:
+    no
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+        PASS [   0.030s] (5/6) demo tests::adds
+        PASS [   0.011s] (6/6) demo::more more
+────────────
+     Summary [   0.037s] 6 tests run: 4 passed, 2 failed, 1 skipped
+        FAIL [   0.012s] (1/6) demo tests::bad
+        FAIL [   0.014s] (4/6) demo::more bad_too
+error: test run failed

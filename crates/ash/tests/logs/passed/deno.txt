@@ -1,0 +1,12 @@
+$ deno test --allow-env
+running 3 tests from ./a_test.ts
+a ... ok (367µs)
+s ... ignored (0ms)
+prints ...
+------- output -------
+FAILED | 0 passed | 1 failed (1ms)
+----- output end -----
+prints ... ok (706µs)
+
+ok | 2 passed | 0 failed | 1 ignored (8ms)
+

@@ -66,6 +66,7 @@ pub struct Command {
     pub ready: Option<Ready>,
     pub time_limit: Option<Duration>,
     pub input: Option<Vec<u8>>,
+    pub allows_failures: bool,
 }
 
 impl Command {
@@ -92,6 +93,7 @@ impl Command {
             ready: None,
             time_limit: Some(DEFAULT_JOB_TIMEOUT),
             input: None,
+            allows_failures: false,
         }
     }
 }
@@ -168,6 +170,8 @@ pub struct Run {
     pub number: u64,
     pub status: Status,
     pub exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mismatch: Option<String>,
     pub signal: Option<String>,
     pub started_at_ms: u64,
     pub duration_ms: u64,
@@ -186,7 +190,8 @@ impl Run {
         Self {
             number: record.job.run,
             status: now.status,
-            exit_code: now.exit_code,
+            exit_code: now.code(),
+            mismatch: now.mismatch.map(|found| found.text),
             signal: now.signal,
             started_at_ms: record.started_at,
             duration_ms: now.duration_ms,
@@ -313,7 +318,10 @@ impl Host {
             name: None,
             place,
             script,
-            options: Overrides::default(),
+            options: Overrides {
+                allow_failures: command.allows_failures,
+                ..Overrides::default()
+            },
             timeout_ms: command.time_limit.map(|limit| limit.as_millis() as u64),
             capture: Mode::Merged,
             takes_stdin: input.is_some(),
@@ -475,7 +483,8 @@ impl Host {
             Ok(Printed {
                 run: Run {
                     status: target.outcome.status,
-                    exit_code: target.outcome.exit_code,
+                    exit_code: target.outcome.code(),
+                    mismatch: target.mismatch(),
                     signal: target.outcome.signal.clone(),
                     duration_ms: target.outcome.duration_ms,
                     ..Run::of(&record)

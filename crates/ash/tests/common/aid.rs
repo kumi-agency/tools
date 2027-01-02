@@ -162,7 +162,7 @@ fn main() {
             }
         }
         ["touch", file] => append(file, ""),
-        ["print", file] => {
+        ["print" | "test", file] => {
             for piece in std::fs::read(file).unwrap().chunks(10_000) {
                 out.write_all(piece).unwrap();
                 out.flush().unwrap();

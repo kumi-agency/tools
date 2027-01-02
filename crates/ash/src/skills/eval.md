@@ -15,8 +15,8 @@ EOF
 
 What the script returns is printed as JSON, or else what it has written with `console.log`, which shows a result of
 `ash.run` in short: its number, directory and exit code, the last line, and if it failed, the tests and errors. There
-is only JavaScript itself, with `await`, and the object `ash`: no `require`, `import`, `fetch` or
-`setTimeout`. In all directories that have a name:
+is only JavaScript, with `await`, and the object `ash`: no `require`, `import`, `fetch` or `setTimeout`.
+In all directories that have a name:
 
 ```js
 const all = await Promise.all(ash.slots().map(({ name }) =>
@@ -27,9 +27,10 @@ return all.filter(r => r.code || r.stdout).map(r => [r.slot, r.code, r.stdout]);
 ## Functions
 
 - `await ash.run(command, { input, cwd, slot, env, envFile, timeoutMs, detachAfterMs })` runs a
-  command and returns `{ code, stdout, stderr, errors, moreErrors, failedTests, reasons, status, signal,
+  command and returns `{ code, mismatch, stdout, stderr, errors, moreErrors, failedTests, reasons, status, signal,
   durationMs, truncated, dir, slot, run, jobId, logPath, notes }`, and `ok`, `lines`, which are those of `stdout`, and
-  `json`, which is `stdout` parsed. These three are not in what is returned.
+  `json`, which is `stdout` parsed. These three are not in what is returned. `mismatch` is `null`, or what
+  speaks against exit code 0: `'1 test failed'`, and `code` is 1, or `'0 tests ran'`.
 - `await ash.symbols(paths, { glob, match, hidden, noIgnore, cwd, slot })`, `ash.search(pattern, paths, ...)`,
   `ash.files(paths, ...)` and `ash.read(file)` look through code, and `ash.edit` and `ash.write` change the files that
   `--edit` names: `ash skills code`.
@@ -91,9 +92,9 @@ ash eval -f check.js --resume                     # a script in a file, after yo
   look through code or change files is not made again if it had finished with the same arguments: its result is that of
   before. So no edit is made twice, and no long test runs twice. From the first call that is new, and from `ash.start`,
   `ash.wait` and `ash.stop` on, everything is done for real.
-- Results of before can be out of date: if you have changed files since then, take `--fresh`.
+- Results of before can be out of date: after a change of files, take `--fresh`.
 - After a time limit, `--resume --timeout 10m` goes on where it was.
-- The options of before hold, and those that you give are added or win. With another `-C` or `-s`, nothing is taken over.
+- The options of before hold, and those that you give are added or win. With another `-C` or `-s`, all is new.
 - Each of these is a new script with its own number. The last 50 are kept, next to the logs and as long as they.
 
 ## A server for a test
@@ -114,10 +115,13 @@ jobs, use `Promise.race` with `ash.wait`.
   `detachAfterMs` and `ash.wait`.
 - The exit code is 0 even if commands have failed. To fail, `throw new Error('...')`: 1 stands for
   any error in the script. 125 is `ash` itself.
+- It is also 1 if a test, build or linter has failed and the script has not read `ok`, `code`, `errors` or `failedTests`,
+  nor returned or printed the result. `stdout` alone is not enough.
+- A line lists what failed unseen, also other commands of which nothing was used: `unchecked` with `--json`.
 - If the script asks a result, symbol or match for something that it does not have, `ash` names that and what there is.
-- Its values can take 64 MB, or as many as `ASH_JS_MEM_MB` says.
+- Its values can take 64 MB, or what `ASH_JS_MEM_MB` says.
 - A result longer than `--max-chars` is cut, and the path of a file with all of it is printed.
-- Lines that start with `[ash]` go to standard error.
+- Lines with `[ash]` go to standard error.
 
 ## Arguments and options
 

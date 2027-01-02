@@ -35,6 +35,8 @@ pub struct Overrides {
     pub timeout: Option<Duration>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub fail_fast: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub allow_failures: bool,
 }
 
 impl Overrides {
@@ -46,6 +48,7 @@ impl Overrides {
             detach_after: self.detach_after.or(others.detach_after),
             timeout: self.timeout.or(others.timeout),
             fail_fast: self.fail_fast || others.fail_fast,
+            allow_failures: self.allow_failures || others.allow_failures,
         }
     }
 

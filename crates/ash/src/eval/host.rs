@@ -12,6 +12,7 @@ use serde_json::Value;
 use super::kept::Journal;
 use super::names;
 use super::tools::{ChangedFile, Refused, Scope, Tool};
+use super::unchecked::{Results, Unchecked};
 use crate::background::{self, Beginning, Launched, NewJob, Ready};
 use crate::capture::{Mode, stream_log};
 use crate::client::{Connection, Remote, Takes};
@@ -127,6 +128,7 @@ pub struct Host {
     pub changed: BTreeMap<String, (u64, u64)>,
     pub wanted_edit: Option<String>,
     pub warnings: Vec<String>,
+    pub results: Results,
     pub secrets: Secrets,
     pub printed: u64,
 }
@@ -184,6 +186,8 @@ struct WaitOptions {
 #[serde(rename_all = "camelCase")]
 struct RunValue {
     code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mismatch: Option<String>,
     stdout: String,
     stderr: String,
     errors: Vec<Found>,
@@ -374,6 +378,7 @@ impl Host {
             changed: BTreeMap::new(),
             wanted_edit: None,
             warnings: Vec::new(),
+            results: Results::default(),
             session,
             current,
             secrets: Secrets::of(&place),
@@ -389,6 +394,10 @@ impl Host {
             services: Vec::new(),
             left: Vec::new(),
         }
+    }
+
+    pub fn unchecked(&self, has_ended_early: bool) -> Vec<Unchecked> {
+        self.results.unchecked(&self.session, has_ended_early)
     }
 
     pub fn going_on(self, journal: Journal) -> Self {
@@ -647,6 +656,7 @@ impl Host {
         let value = result.as_ref().ok();
         let value: Option<Value> = value.and_then(|value| serde_json::from_str(value).ok());
         let value = value.unwrap_or_default();
+        self.results.add(&value);
         let results = value
             .as_array()
             .map_or(std::slice::from_ref(&value), Vec::as_slice);
@@ -951,7 +961,8 @@ fn run_value(target: &Target, place: &Place, mode: Mode) -> RunValue {
         reasons: reasons.collect(),
         more_errors,
         failed_tests,
-        code: target.outcome.exit_code.filter(|_| !is_open),
+        code: target.outcome.code().filter(|_| !is_open),
+        mismatch: target.mismatch(),
         stdout,
         stderr,
         status: target.outcome.status,
@@ -975,7 +986,7 @@ fn job_value(record: &Record) -> JobValue {
         run: target.run,
         pid: record.pid(),
         status: target.outcome.status,
-        code: target.outcome.exit_code.filter(|_| !is_open),
+        code: target.outcome.code().filter(|_| !is_open),
         slot: target.slot,
         dir: target.dir,
         command: record.job.script.source(),

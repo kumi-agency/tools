@@ -26,6 +26,9 @@ ash again 12 --full        # show the whole output, not only what has changed
   those of another one could pass without your change. The exit code is 125, and the message has
   one command for each. A directory with a name counts as a workspace, and so does a repository. The
   innermost one around a run is its own. A single call for several directories is no such case.
+- `also failed, not run again: #9 pytest b.py (ash again 9)` names another test of this workspace that failed in the
+  session and has not run since, neither by itself nor as a part of a later run that `ash` recognises. It may be that of
+  another agent. With a number, this line is left out. With `--json`, it is `also_failed`.
 - The command, the directory and the limits are those of that run. `--timeout`, `--detach-after`
   and the other options below replace one of them, or say what to show.
 - Variables are those that the session or the name has now. If the name stands for another

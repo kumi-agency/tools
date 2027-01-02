@@ -1,0 +1,24 @@
+$ npm run test0
+
+> demo@1.0.0 test0
+> jest --testPathPatterns bad; exit 0
+
+FAIL ./bad.test.js
+  ● bad
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+    > 1 | test('bad', () => { expect(1).toBe(2); }); test('good', () => {});
+        |                               ^
+      2 |
+
+      at Object.toBe (bad.test.js:1:31)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 1 passed, 2 total
+Snapshots:   0 total
+Time:        0.304 s, estimated 1 s
+Ran all test suites matching bad.

@@ -1,0 +1,22 @@
+$ make flaky
+F.
+======================================================================
+FAIL: test_a (bad_u.T.test_a)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/repo/bad_u.py", line 3, in test_a
+    def test_a(self): self.fail("x")
+                      ~~~~~~~~~^^^^^
+AssertionError: x
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.001s
+
+FAILED (failures=1)
+make: [Makefile:9: flaky] Error 1 (ignored)
+FAILED (failures=1)
+.xs
+----------------------------------------------------------------------
+Ran 3 tests in 0.001s
+
+OK (skipped=1, expected failures=1)

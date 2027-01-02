@@ -1,0 +1,29 @@
+$ cargo nextest run
+warning: use of deprecated function `old`: FAILED
+ --> src/lib.rs:7:19
+  |
+7 | pub fn caller() { old() }
+  |                   ^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: function `unused` is never used
+ --> src/lib.rs:5:4
+  |
+5 | fn unused() {}
+  |    ^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `demo` (lib) generated 2 warnings
+warning: `demo` (lib test) generated 2 warnings (2 duplicates)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+────────────
+ Nextest run ID fd154c55-7d01-42a4-a9ab-eedb5bc7b5a7 with nextest profile: default
+    Starting 4 tests across 2 binaries (1 test skipped)
+        PASS [   0.011s] (1/4) demo::more more
+        PASS [   0.012s] (2/4) demo tests::says
+        PASS [   0.015s] (3/4) demo tests::panics
+        PASS [   0.018s] (4/4) demo tests::adds
+────────────
+     Summary [   0.020s] 4 tests run: 4 passed, 1 skipped

@@ -23,6 +23,8 @@ struct LogData {
     command: String,
     status: Status,
     exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mismatch: Option<String>,
     signal: Option<String>,
     duration_ms: u64,
     start: Option<usize>,
@@ -116,7 +118,8 @@ fn log_json(
             .hide(target.command.as_deref().unwrap_or_default())
             .into_owned(),
         status: target.outcome.status,
-        exit_code: target.outcome.exit_code,
+        exit_code: target.outcome.code(),
+        mismatch: target.mismatch(),
         signal: target.outcome.signal.clone(),
         duration_ms: target.outcome.duration_ms,
         start: lines.map(|(start, _)| start),

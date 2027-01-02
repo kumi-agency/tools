@@ -382,6 +382,25 @@ fn a_service_is_ready_as_it_was_told() {
 }
 
 #[test]
+fn a_failed_test_whose_exit_code_is_lost_is_a_failure() {
+    let machine = Machine::new();
+    let runner = machine.path("work/pytest");
+    fs::copy(AID, runner.with_extension(env::consts::EXE_EXTENSION)).unwrap();
+    fs::write(machine.path("work/bad"), "1 failed, 2 passed in 0.10s\n").unwrap();
+    let line = "./pytest print bad 1; aid out done";
+    machine.call(&["start", ".", "60", line]);
+    let text = machine.call(&["wait", "1", "20"]);
+    assert!(text.contains(" exit=0, but 1 test failed ("), "{text}");
+    let why = "[arc] the exit code is 1 because of that\n";
+    assert!(text.contains(why), "{text}");
+    let run = &machine.json(&["json", "1"])["run"];
+    assert_eq!(
+        (&run["exit_code"], &run["mismatch"]),
+        (&1.into(), &"1 test failed".into())
+    );
+}
+
+#[test]
 fn a_result_has_its_parts_apart() {
     let machine = Machine::new();
     let line = "aid out 'error: one' && aid seq 1 9000 && aid no";

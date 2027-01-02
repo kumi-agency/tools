@@ -1,0 +1,17 @@
+$ BAD=1 ruby test_mini.rb
+Run options: --seed 36710
+
+# Running:
+
+F.S
+
+Finished in 0.001667s, 1799.3173 runs/s, 1199.5449 assertions/s.
+
+  1) Failure:
+A#test_b [test_mini.rb:5]:
+Expected: 1
+  Actual: 2
+
+3 runs, 2 assertions, 1 failures, 0 errors, 1 skips
+
+You have skipped tests. Run with --verbose for details.

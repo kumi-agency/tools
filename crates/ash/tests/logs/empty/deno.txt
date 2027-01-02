@@ -1,0 +1,4 @@
+$ deno test --allow-env --filter nothing
+
+ok | 0 passed | 0 failed | 3 filtered out (5ms)
+

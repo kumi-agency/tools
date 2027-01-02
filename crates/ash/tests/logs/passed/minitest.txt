@@ -1,0 +1,12 @@
+$ ruby test_mini.rb
+Run options: --seed 63065
+
+# Running:
+
+S..
+
+Finished in 0.001277s, 2348.4451 runs/s, 1565.6300 assertions/s.
+
+3 runs, 2 assertions, 0 failures, 0 errors, 1 skips
+
+You have skipped tests. Run with --verbose for details.

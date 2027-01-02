@@ -26,10 +26,31 @@ of the command. `ash` is no shell and no sandbox.
 - For several calls of which you need only a part, use `ash eval`.
 - Commands have no input, so one that asks a question does not hang.
 
-Exit codes: that of the command; with several directories, the first that is not 0, in the
+Exit codes: that of the command, or 1 as explained below; with several directories, the first that is not 0, in the
 order given; 75 still running in the background; 124 the time limit; 125 `ash`
 itself, and then nothing was run, or the log was too long; 126 not executable; 127 not found;
 128 + N ended by signal N.
+
+## A success that is none
+
+```text
+[api] #12 /repo/api exit=0, but 1 test failed (4.1s)
+1 failed, 211 passed in 3.90s
+[ash] the exit code is 1 because of that; ash run --allow-failures leaves it at 0
+```
+
+If a command returns 0 although the test runner or compiler in it says at its end that something has failed, the first
+line says so and `ash` returns 1: behind `| tail` in a text for the shell, before `; echo done`, or in a script or
+makefile that hides it. With `--json`, `exit_code` is 1 and `mismatch` has `1 test failed`.
+
+- `--allow-failures` is for a failure that you accept. `ash again` keeps it.
+- The last summary counts, so tests that have passed when they ran again are no failure. Of `pytest a; pytest b`, each
+  counts.
+- Known are pytest, unittest, cargo, nextest, go, jest, vitest, mocha, node, bun, deno, playwright, rspec, minitest,
+  test-unit, phpunit, ctest, GoogleTest, dotnet, XCTest, Gradle, Maven, and the builds of cargo, tsc, make, Gradle and
+  Maven. The command names the tool, or is make, an npm script or a script with a name such as `run-tests.sh`.
+- If nothing is said, that is no proof: `| head` or `| grep` can take the summary away.
+- `exit=0, but 0 tests ran`: no test has run at all, as with a wrong name after `cargo test`. The exit code stays 0.
 
 `--json` prints `ok`, `data`, `error`, `truncated` and `next`, the command that goes on.
 

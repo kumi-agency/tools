@@ -1,0 +1,55 @@
+$ pytest -v -rA test_ok.py
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.2.0, pluggy-1.7.0 -- /venv/bin/python3
+cachedir: .pytest_cache
+Using --randomly-seed=1003512967
+rootdir: /repo
+plugins: randomly-5.1.0, rerunfailures-16.7, xdist-3.9.0, cov-7.1.0
+collecting ... collected 16 items
+
+test_ok.py::test_n[8] PASSED                                             [  6%]
+test_ok.py::test_x XFAIL (expected failure)                              [ 12%]
+test_ok.py::test_n[9] PASSED                                             [ 18%]
+test_ok.py::test_n[11] PASSED                                            [ 25%]
+test_ok.py::test_n[10] PASSED                                            [ 31%]
+test_ok.py::test_print PASSED                                            [ 37%]
+test_ok.py::test_n[4] PASSED                                             [ 43%]
+test_ok.py::test_n[5] PASSED                                             [ 50%]
+test_ok.py::test_s SKIPPED (1 failed in 0.1s)                            [ 56%]
+test_ok.py::test_n[7] PASSED                                             [ 62%]
+test_ok.py::test_n[6] PASSED                                             [ 68%]
+test_ok.py::test_n[3] PASSED                                             [ 75%]
+test_ok.py::test_n[2] PASSED                                             [ 81%]
+test_ok.py::test_dep PASSED                                              [ 87%]
+test_ok.py::test_n[0] PASSED                                             [ 93%]
+test_ok.py::test_n[1] PASSED                                             [100%]
+
+=============================== warnings summary ===============================
+test_ok.py::test_dep
+  /repo/test_ok.py:4: DeprecationWarning: FAILED is deprecated, use failed
+    def test_dep(): warnings.warn("FAILED is deprecated, use failed", DeprecationWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+==================================== PASSES ====================================
+__________________________________ test_print __________________________________
+----------------------------- Captured stdout call -----------------------------
+FAILED test_z.py::test_z - assert 0
+1 failed in 0.02s
+=========================== short test summary info ============================
+PASSED test_ok.py::test_n[8]
+PASSED test_ok.py::test_n[9]
+PASSED test_ok.py::test_n[11]
+PASSED test_ok.py::test_n[10]
+PASSED test_ok.py::test_print
+PASSED test_ok.py::test_n[4]
+PASSED test_ok.py::test_n[5]
+PASSED test_ok.py::test_n[7]
+PASSED test_ok.py::test_n[6]
+PASSED test_ok.py::test_n[3]
+PASSED test_ok.py::test_n[2]
+PASSED test_ok.py::test_dep
+PASSED test_ok.py::test_n[0]
+PASSED test_ok.py::test_n[1]
+SKIPPED [1] test_ok.py:7: 1 failed in 0.1s
+XFAIL test_ok.py::test_x - expected failure
+============= 14 passed, 1 skipped, 1 xfailed, 1 warning in 0.05s ==============

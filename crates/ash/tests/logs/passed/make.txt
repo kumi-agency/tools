@@ -1,0 +1,7 @@
+$ make quiet
+FAILED (failures=1)
+.xs
+----------------------------------------------------------------------
+Ran 3 tests in 0.001s
+
+OK (skipped=1, expected failures=1)

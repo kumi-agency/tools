@@ -1,0 +1,8 @@
+$ go test -v -run Nope ./...
+testing: warning: no tests to run
+PASS
+ok  	example.com/demo	(cached) [no tests to run]
+?   	example.com/demo/b	[no test files]
+testing: warning: no tests to run
+PASS
+ok  	example.com/demo/c	(cached) [no tests to run]

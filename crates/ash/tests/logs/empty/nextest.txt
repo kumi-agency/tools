@@ -1,0 +1,25 @@
+$ cargo nextest run no_such_name --no-tests pass
+warning: use of deprecated function `old`: FAILED
+ --> src/lib.rs:7:19
+  |
+7 | pub fn caller() { old() }
+  |                   ^^^
+  |
+  = note: `#[warn(deprecated)]` on by default
+
+warning: function `unused` is never used
+ --> src/lib.rs:5:4
+  |
+5 | fn unused() {}
+  |    ^^^^^^
+  |
+  = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `demo` (lib) generated 2 warnings
+warning: `demo` (lib test) generated 2 warnings (2 duplicates)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+────────────
+ Nextest run ID 07f84f02-4ed1-4723-8813-a8d6a26a369f with nextest profile: default
+    Starting 0 tests across 2 binaries (5 tests skipped)
+────────────
+     Summary [   0.000s] 0 tests run: 0 passed, 5 skipped

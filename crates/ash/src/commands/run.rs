@@ -182,8 +182,8 @@ fn print_raw(targets: &[Target], exit: i32) -> io::Result<Response> {
     let mut out = io::stdout().lock();
     let mut gone_out = 0;
     for target in targets {
-        let notes = target.notes();
-        let notes = notes.iter().map(|note| format!("[ash] {note}\n"));
+        let notes = target.why_it_fails().into_iter().chain(target.notes());
+        let notes = notes.map(|note| format!("[ash] {note}\n"));
         let notes: String = notes.collect();
         let mut print = |text: &[u8]| {
             gone_out += text.len() as u64;
@@ -198,7 +198,7 @@ fn print_raw(targets: &[Target], exit: i32) -> io::Result<Response> {
             print(bytes);
         })?;
         if is_single {
-            if target.outcome.status != Status::Exited {
+            if target.outcome.status != Status::Exited || target.outcome.mismatch.is_some() {
                 error += &target.head();
             }
             error += &notes;

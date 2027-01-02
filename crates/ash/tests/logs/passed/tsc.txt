@@ -1,0 +1,15 @@
+$ tsc -p . --extendedDiagnostics
+Files:              91
+Lines:           59614
+Identifiers:     50421
+Symbols:         55632
+Types:           34600
+Instantiations:  33973
+Memory used:    39984K
+Memory allocs:  263812
+Config time:    0.003s
+Parse time:     0.069s
+Bind time:      0.014s
+Check time:     0.219s
+Emit time:      0.000s
+Total time:     0.317s

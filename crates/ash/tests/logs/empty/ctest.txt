@@ -1,0 +1,4 @@
+$ ctest --test-dir build -R nothing
+Internal ctest changing into directory: /repo/build
+Test project /repo/build
+No tests were found!!!

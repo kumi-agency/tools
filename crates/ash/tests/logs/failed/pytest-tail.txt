@@ -1,0 +1,4 @@
+$ pytest -q test_bad.py | tail -3
+=========================== short test summary info ============================
+FAILED test_bad.py::test_bad - assert 1 == 2
+1 failed, 1 passed in 0.02s

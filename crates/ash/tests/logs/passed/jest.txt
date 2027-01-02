@@ -1,0 +1,19 @@
+$ jest a.test.js
+  console.error
+    Tests:       1 failed, 1 total
+
+      3 | test('retries', () => { n += 1; expect(n).toBe(3); });
+      4 | test.failing('fails on purpose', () => { expect(1).toBe(2); });
+    > 5 | test('logs', () => { console.error('Tests:       1 failed, 1 total'); process.stdout.write('FAIL b.test.js\n'); });
+        |                              ^
+      6 | test.todo('later FAILED'); test.skip('s', () => {});
+      7 |
+
+      at Object.error (a.test.js:5:30)
+
+FAIL b.test.js
+Test Suites: 1 passed, 1 total
+Tests:       1 skipped, 1 todo, 3 passed, 5 total
+Snapshots:   0 total
+Time:        0.305 s, estimated 1 s
+Ran all test suites matching a.test.js.

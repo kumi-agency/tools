@@ -1,0 +1,2 @@
+$ jest --passWithNoTests nothing
+No tests found, exiting with code 0
