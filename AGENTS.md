@@ -12,7 +12,7 @@
 
 - `crates/ard`, `crates/aed`, `crates/ash`, `crates/arc`, `crates/aho`, `crates/aui`: the tools. The others use `ard` as a library, `arc` and `aho` also `ash`, and `aho` also `aed`.
 - Shared versions of dependencies are in `[workspace.dependencies]`. Each tool has its own version.
-- `ci/plan.py` decides what to test, `ci/TOOL.sh` tests one tool.
+- `ci/plan.py` decides what to test, `ci/TOOL.sh` tests one tool. At the end, `ci/machine.sh upgrade` installs the packages over 0.5.1 and goes back, on Linux and on a Mac.
 - If GitHub has no Mac within 15 minutes, `.github/workflows/mac.yml` asks for one again.
 - Programs and tests for macOS are built on Linux with `cargo-zigbuild`, a Mac only runs them: `ci/apple.sh`. Packages are built without the cache.
 - `aui/probes/macos` is a separate package, which `crates/aui` does not use.
@@ -75,3 +75,6 @@ python3 bench/bench.py table bench/results/0.5.0.csv
 1. Set `version` in `crates/TOOL/Cargo.toml` and write `crates/TOOL/release-notes/VERSION.md`.
 2. Push `main` and wait until CI has passed for that commit.
 3. Run the workflow `Release` with TOOL and `publish`. It tags `TOOL-vVERSION` and publishes the packages that CI has tested.
+4. Once every tool in `USES` of `ci/plan.py` is released in the version of its `Cargo.toml`, run it with `tools`. It publishes the list of all packages and `scripts/install.sh` as `tools-vVERSION`, the latest release, from which `arc upgrade` and the address for the installation take everything. The version is in `ci/set.txt`. It has to change whenever one tool does.
+
+A new tool belongs to the installation as soon as it is in `USES`. Its version can be another one, and it is left out where it has no package.

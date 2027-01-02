@@ -86,6 +86,7 @@ fn execute(cli: Cli, has_dashes: bool, rest_of_run: Vec<String>) -> ExitCode {
         Subcommand::Pull(args) => commands::files::pull(&context, args),
         Subcommand::Forward(args) => commands::forward::forward(&context, args),
         Subcommand::Node(command) => commands::node::node(&context, command),
+        Subcommand::Upgrade(args) => commands::upgrade::upgrade(&context, args),
         Subcommand::Skills { command } => skill(command.as_deref(), cli.json),
         Subcommand::Runner { jobs, .. } => return runner::main(jobs),
     };

@@ -319,3 +319,28 @@ jobs:
           name: ${{ matrix.tool }}-tested-${{ fromJSON(needs.plan.outputs.keys)[matrix.tool] }}
           path: dist/*
           retention-days: 90
+
+  upgrade:
+    needs: [plan, tested]
+    if: ${{ !cancelled() && needs.tested.result == 'success' }}
+    name: upgrade on ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    concurrency:
+      group: ${{ matrix.group }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest, group: upgrade-linux }
+          - { name: a Mac, os: macos-latest, group: mac }
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ci/set.py tested packages
+      - run: ci/machine.sh upgrade packages

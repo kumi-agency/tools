@@ -1,6 +1,6 @@
 [package]
 name = "aho"
-version = "0.5.1"
+version = "0.6.0"
 edition.workspace = true
 description = "Agent handover: show where the work of a session stands, and keep its decisions, steps and notes"
 repository.workspace = true

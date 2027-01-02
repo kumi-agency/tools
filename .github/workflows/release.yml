@@ -7,7 +7,7 @@ on:
     inputs:
       tool:
         type: choice
-        options: [ard, aed, ash, arc, aho]
+        options: [ard, aed, ash, arc, aho, tools]
       publish:
         description: Publish the version in Cargo.toml
         type: boolean
@@ -64,8 +64,10 @@ jobs:
           path: dist
       - run: |
           (cd dist && sha256sum -c SHA256SUMS)
+          notes=crates/$TOOL/release-notes/$VERSION.md latest=false
+          [ "$TOOL" != tools ] || notes=ci/set.md latest=true
           gh release create "$TOOL-v$VERSION" dist/* \
             --target "$GITHUB_SHA" \
             --title "$TOOL $VERSION" \
-            --notes-file "crates/$TOOL/release-notes/$VERSION.md" \
-            --latest=false
+            --notes-file "$notes" \
+            --latest="$latest"

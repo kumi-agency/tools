@@ -132,7 +132,7 @@ fn which_node(command: &[OsString], words: &[String]) -> Result<Error, Error> {
     }))
 }
 
-struct NewJob {
+pub struct NewJob {
     name: Option<String>,
     there: There,
     form: Form,
@@ -142,14 +142,29 @@ struct NewJob {
     allows_failures: bool,
 }
 
-struct On {
-    nodes: Vec<(String, Node)>,
-    at_once: usize,
-    fails_fast: bool,
-    wait: Duration,
+impl NewJob {
+    pub fn new(there: There, form: Form, time_limit: Duration) -> Self {
+        Self {
+            name: None,
+            there,
+            form,
+            input: None,
+            ready: None,
+            time_limit: Some(time_limit),
+            allows_failures: false,
+        }
+    }
 }
 
-struct There {
+pub struct On {
+    pub nodes: Vec<(String, Node)>,
+    pub at_once: usize,
+    pub fails_fast: bool,
+    pub wait: Duration,
+}
+
+#[derive(Default)]
+pub struct There {
     given: Option<String>,
     dir: Place,
     env_files: Vec<String>,
@@ -285,7 +300,7 @@ fn read_script(path: &Path, args: Vec<Text>) -> Result<arc::script::Script, Erro
     arc::script::Script::new(name, content, args)
 }
 
-fn launch(
+pub fn launch(
     context: &Context,
     on: On,
     job: NewJob,

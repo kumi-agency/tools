@@ -5,6 +5,7 @@ pub mod node;
 pub mod report;
 pub mod several;
 pub mod unpushed;
+pub mod upgrade;
 
 use std::io::{self, Write};
 use std::num::NonZeroUsize;

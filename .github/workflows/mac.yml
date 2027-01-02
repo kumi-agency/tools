@@ -22,5 +22,5 @@ jobs:
           here=repos/$GITHUB_REPOSITORY
           [ "$(gh api "$here/commits/main" -q .sha)" = "$SHA" ] || exit 0
           job=$(gh api "$here/actions/runs/$RUN/jobs?per_page=100" -q '
-            .jobs[] | select(.name == "mac" and .conclusion == "cancelled" and .steps == []) | .id')
+            .jobs[] | select((.name == "mac" or .name == "upgrade on a Mac") and .conclusion == "cancelled" and .steps == []) | .id')
           [ -z "$job" ] || gh api -X POST "$here/actions/jobs/$job/rerun"

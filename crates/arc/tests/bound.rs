@@ -259,8 +259,8 @@ fn each_directory_has_one_of_its_own_on_a_node() {
         &["run", "-n", "box", "-C", "@api/src", "--", "true"],
     )
     .ok()
-    .says("to send it: arc push @api box:")
-    .says(&format!("/far/arc/{}\n", {
+    .says(&format!("to send it: arc push {} ", common::quoted("@api")))
+    .says(&format!("/far/arc/{}", {
         let is_it = |name: &&String| bench.text(&format!("arc/{name}/src/a.rs")) == "a";
         names.iter().find(is_it).unwrap()
     }));
@@ -270,7 +270,11 @@ fn each_directory_has_one_of_its_own_on_a_node() {
     put(&web, "src/a.rs", "newest");
     arc(&bench, &["run", "-n", "box", "-C", "@api", "--", "true"])
         .ok()
-        .says("to send it: arc push @api box:@api\n");
+        .says(&format!(
+            "to send it: arc push {} {}\n",
+            common::quoted("@api"),
+            common::quoted("box:@api")
+        ));
     arc(&bench, &["pull", "box:@api/src/a.rs", "got"]).ok();
     let got = fs::read(bench.near.join("work/got")).unwrap();
     assert_eq!(got, b"newer");
@@ -312,7 +316,7 @@ fn the_workspace_around_has_one_without_a_name() {
     assert_eq!(places(&bench).len(), 1);
     arc(&bench, &run).failed(125).says("arc/work-");
     put(&web, "src/a.rs", "newer");
-    at(&web, &run).ok().says("to send it: arc push . box:");
+    at(&web, &run).ok().says("to send it: arc push . ");
 }
 
 #[test]

@@ -78,6 +78,9 @@ pub enum Subcommand {
         override_usage = "arc node add [OPTIONS] NAME SSH_DESTINATION\narc node ls\narc node refresh [OPTIONS] NAME\narc node doctor NAME\narc node rm [OPTIONS] NAME"
     )]
     Node(NodeCommand),
+    #[command(about = "Renew these tools here and the runners of all nodes, or go back")]
+    #[command(override_usage = "arc upgrade [OPTIONS] [NODE]...\narc upgrade --back [NODE]...")]
+    Upgrade(UpgradeArgs),
     #[command(about = "Print the skill of a command, or that of the whole program")]
     #[command(alias = "help")]
     Skills {
@@ -108,6 +111,7 @@ impl Subcommand {
             Self::Pull(_) => "pull",
             Self::Forward(_) => "forward",
             Self::Node(_) => "node",
+            Self::Upgrade(_) => "upgrade",
             Self::Skills { .. } => "skills",
             Self::Runner { .. } => "runner",
         }
@@ -499,6 +503,29 @@ pub struct NodeRefreshArgs {
     #[arg(help = "Install this program there, instead of the one from the release")]
     #[arg(long, value_name = "PATH")]
     pub runner_binary: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+pub struct UpgradeArgs {
+    #[arg(
+        help = "Renew the tools that are installed on these nodes for their own use [default: those of this machine]"
+    )]
+    #[arg(value_name = "NODE", value_parser = parse_node)]
+    pub nodes: Vec<String>,
+
+    #[arg(help = "Go back to the version before this one, without a download")]
+    #[arg(long, conflicts_with_all = ["to", "from"])]
+    pub back: bool,
+
+    #[arg(help = "Install this version [default: the newest]")]
+    #[arg(long, value_name = "VERSION")]
+    pub to: Option<String>,
+
+    #[arg(
+        help = "Take the packages from this directory or address, which has to look like the releases on GitHub"
+    )]
+    #[arg(long, value_name = "PLACE")]
+    pub from: Option<String>,
 }
 
 fn parse_node(name: &str) -> Result<String, String> {

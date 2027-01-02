@@ -22,5 +22,7 @@ pub mod survival;
 pub mod sync;
 pub mod transport;
 pub mod tree;
+#[cfg(unix)]
+pub mod upgrade;
 #[cfg(windows)]
 mod windows;

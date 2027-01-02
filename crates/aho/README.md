@@ -4,25 +4,13 @@ Agent handover: shows where the work of a session stands, and keeps its decision
 
 ## Install
 
+[With the other tools](../../README.md#install), in one step. Alone: a package of `aho` from the [releases](https://github.com/kumi-agency/tools/releases), with its program in your `PATH`, and then
+
 ```sh
-version=0.5.0
-case "$(uname -sm)" in
-  "Darwin arm64") target=aarch64-apple-darwin ;;
-  "Linux x86_64") target=x86_64-unknown-linux-musl ;;
-  "Linux aarch64") target=aarch64-unknown-linux-musl ;;
-esac
-name=aho-$version-$target
-url=https://github.com/kumi-agency/tools/releases/download/aho-v$version
-curl -fsSL -O "$url/$name.tar.gz" -O "$url/SHA256SUMS" &&
-  grep " $name.tar.gz" SHA256SUMS > SUM &&
-  { sha256sum -c SUM || shasum -a 256 -c SUM; } &&
-  tar -xzf "$name.tar.gz" &&
-  mkdir -p ~/.local/bin ~/.claude/skills/agent-tools &&
-  mv "$name/aho" ~/.local/bin/ &&
-  ~/.local/bin/aho skills guide > ~/.claude/skills/agent-tools/SKILL.md
+mkdir -p ~/.claude/skills/agent-tools && aho skills guide > ~/.claude/skills/agent-tools/SKILL.md
 ```
 
-macOS on arm64. Linux on arm64 and x86_64. Windows on x86_64: `aho-0.5.0-x86_64-pc-windows-msvc.zip`.
+macOS on arm64. Linux on arm64 and x86_64. Windows on x86_64: `aho-VERSION-x86_64-pc-windows-msvc.zip`.
 
 ## Use
 

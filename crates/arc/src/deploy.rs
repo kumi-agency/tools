@@ -14,7 +14,7 @@ use crate::installed::{INSTALL, INSTALLED, NEW};
 use crate::model::{Error, ErrorCode, VERSION, printable};
 use crate::transport::{End, Reuse, Ssh};
 
-const RELEASES: &str = "https://github.com/kumi-agency/tools/releases/download";
+pub const RELEASES: &str = "https://github.com/kumi-agency/tools/releases";
 const PATIENCE: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +95,10 @@ pub fn runner_command(is_windows: bool, starts_jobs: bool) -> String {
         }
         false => format!("~/{RUNNERS}/{version}/arc runner --stdio{jobs}"),
     }
+}
+
+pub fn runner_program() -> String {
+    format!("\"$HOME/{RUNNERS}/{}/arc\"", version())
 }
 
 pub fn detect(ssh: &Ssh) -> Result<Platform, Error> {
@@ -330,15 +334,11 @@ fn download_into(folder: &Path, target: &str, program: &str) -> Result<Vec<u8>, 
     let name = format!("arc-{VERSION}-{target}");
     let archive = format!("{name}.tar.gz");
     let given = test_releases();
-    let releases = given.as_deref().unwrap_or(RELEASES);
+    let own = format!("{RELEASES}/download");
+    let releases = given.as_deref().unwrap_or(&own);
     for file in ["SHA256SUMS", &archive] {
         let url = format!("{releases}/arc-v{VERSION}/{file}");
-        let mut curl = Command::new("curl");
-        curl.args(["-fsSL", "--retry", "2", "--connect-timeout", "10"]);
-        if given.is_none() {
-            curl.args(["--proto", "=https"]);
-        }
-        run(curl.args(["-o", file, &url]).current_dir(folder))
+        fetch(&url, &folder.join(file), given.is_some())
             .map_err(|problem| format!("cannot download {url}: {problem}"))?;
     }
     let sums = fs::read_to_string(folder.join("SHA256SUMS")).map_err(|error| error.to_string())?;
@@ -354,6 +354,16 @@ fn download_into(folder: &Path, target: &str, program: &str) -> Result<Vec<u8>, 
         .current_dir(folder))
     .map_err(|problem| format!("cannot unpack {archive}: {problem}"))?;
     fs::read(folder.join(&name).join(program)).map_err(|error| error.to_string())
+}
+
+pub fn fetch(url: &str, to: &Path, is_any_protocol: bool) -> Result<(), String> {
+    let mut curl = Command::new("curl");
+    curl.args(["-fsSL", "--retry", "2", "--connect-timeout", "10"]);
+    curl.args(["--speed-limit", "1000", "--speed-time", "30"]);
+    if !is_any_protocol {
+        curl.args(["--proto", "=https"]);
+    }
+    run(curl.arg("-o").arg(to).arg(url))
 }
 
 fn run(command: &mut Command) -> Result<(), String> {
@@ -372,7 +382,7 @@ fn expected<'a>(sums: &'a str, file: &str) -> Option<&'a str> {
     line.map(|(sum, _)| sum)
 }
 
-fn sum_of(path: &Path) -> io::Result<String> {
+pub fn sum_of(path: &Path) -> io::Result<String> {
     let mut sum = Sha256::new();
     io::copy(&mut File::open(path)?, &mut sum)?;
     let bytes = sum.finalize();

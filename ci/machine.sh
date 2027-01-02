@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-arc=$(realpath "$2")
+given=$(realpath "$2")
 
 mkdir -p ~/.ssh
 chmod 700 ~/.ssh
@@ -21,10 +21,10 @@ on_logout() {
   echo 'PATH=$HOME/tools:$PATH' | sudo tee -a /home/box/.profile /home/box/.bash_profile
   ssh-keyscan localhost > ~/.ssh/known_hosts
   export NEEDS_LINGER='sudo loginctl enable-linger box'
-  crates/arc/scripts/try-machine.sh "$arc" box@localhost
+  crates/arc/scripts/try-machine.sh "$given" box@localhost
 }
 
-on_mac() {
+open_mac() {
   mkdir -p ~/tools
   cp greet ~/tools/
   sudo launchctl enable system/com.openssh.sshd
@@ -42,7 +42,20 @@ on_mac() {
     log show --last 2m --predicate 'process BEGINSWITH "sshd"' | tail -30
     exit 1
   fi
-  crates/arc/scripts/try-machine.sh "$arc" "$USER@localhost"
+}
+
+on_mac() {
+  open_mac
+  crates/arc/scripts/try-machine.sh "$given" "$USER@localhost"
+}
+
+on_upgrade() {
+  local node=
+  if [ "$(uname -s)" = Darwin ]; then
+    open_mac
+    node=$USER@localhost
+  fi
+  crates/arc/scripts/try-upgrade.sh "$given" 0.5.1 "$node"
 }
 
 "on_$1"
