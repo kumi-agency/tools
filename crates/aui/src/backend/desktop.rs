@@ -6,6 +6,7 @@ use serde_json::Value;
 use super::program::{Call, State};
 use super::{Action, Backend, Program, Target};
 use crate::failure::{Code, Delivery, Failure};
+use crate::handoff;
 use crate::screen::{Node, Screen};
 use crate::store;
 
@@ -96,7 +97,7 @@ impl Desktop {
         }
         let inside = Inside {
             part,
-            path: String::new(),
+            path: part.to_owned(),
             above: "",
             depth: 0,
             is_offscreen: false,
@@ -273,6 +274,12 @@ impl Backend for Desktop {
     fn targets(&self) -> Result<Vec<Target>, Failure> {
         let windows = self.ask(&["list-windows"])?;
         let windows = windows.as_array().into_iter().flatten();
+        let is_question = |window: &&Value| {
+            let title = window["title"].as_str().unwrap_or_default();
+            let id = title.strip_prefix("aui ").unwrap_or_default();
+            window["app_name"] == "osascript" && handoff::is_id(id)
+        };
+        let windows = windows.filter(|window| !is_question(window));
         let targets = windows.filter_map(|window| {
             Some(Target {
                 id: format!("desktop:{}", window["id"].as_str()?),

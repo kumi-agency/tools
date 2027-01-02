@@ -15,6 +15,7 @@ const PROGRAM: Program = Program {
     tested: "0.16.1",
     install: "brew install lycorp-jp/tap/sim-use",
 };
+const FIRST_READ: Duration = Duration::from_secs(150);
 const KEYBOARD: Duration = Duration::from_millis(600);
 const KEYS: [(&str, &str); 9] = [
     ("return", "40"),
@@ -185,7 +186,6 @@ fn frame(value: &Value) -> Option<Frame> {
 
 fn screen(data: &Value) -> Option<Screen> {
     let entries = data["entries"].as_array()?;
-    let mut above: Vec<(usize, String)> = Vec::new();
     let mut nodes: Vec<Node> = Vec::new();
     for entry in entries {
         let text = |name: &str| {
@@ -194,8 +194,6 @@ fn screen(data: &Value) -> Option<Screen> {
         };
         let role = text("role").unwrap_or("Element");
         let label = text("label").or(text("hint")).unwrap_or_default();
-        let depth = entry["depth"].as_u64().unwrap_or(0) as usize;
-        above.retain(|(other, _)| *other < depth);
         let states = entry["states"].as_array().into_iter().flatten();
         let states = states.filter_map(Value::as_str);
         let states = states.filter(|state| !state.starts_with("value="));
@@ -206,15 +204,11 @@ fn screen(data: &Value) -> Option<Screen> {
             id: text("uniqueId").or(text("resource_id")).map(str::to_owned),
             states: states.map(str::to_owned).collect(),
             part: text_of_region(&entry["region"]),
-            depth: above.len(),
             frame: frame(&entry["frame"]),
             is_control: true,
-            path: above.iter().map(|(_, name)| name.as_str()).collect(),
+            path: data["appPackage"].as_str().unwrap_or_default().to_owned(),
             ..Node::default()
         });
-        if !label.is_empty() {
-            above.push((depth, format!("/{role} {label}")));
-        }
     }
     let text = |name: &str| data[name].as_str().unwrap_or_default().to_owned();
     let mut screen = Screen {
@@ -230,9 +224,6 @@ fn screen(data: &Value) -> Option<Screen> {
         screen.notes.push(note.to_owned());
     }
     screen.give_keys();
-    for node in &mut screen.nodes {
-        node.key = format!("{}\u{1d}{}", screen.title, node.key);
-    }
     Some(screen)
 }
 
@@ -284,7 +275,10 @@ impl Backend for Device {
 
     fn read(&self, target: &Target) -> Result<Screen, Failure> {
         let args = ["ui", "--json", "--no-raw", "--device", target.own_id()];
-        let data = self.call(&Call::new(&args))?;
+        let data = self.call(&Call {
+            limit: FIRST_READ,
+            ..Call::new(&args)
+        })?;
         screen(&data).ok_or_else(|| {
             let message = "sim-use gave no list of what is on the screen";
             Failure::new(Code::Unavailable, message)

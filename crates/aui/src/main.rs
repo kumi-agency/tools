@@ -30,6 +30,7 @@ use store::Open;
 const MAX_CHARS: usize = 6000;
 const REJECTED: u8 = 10;
 const SETTLE: Duration = Duration::from_millis(2500);
+const READS: u32 = 4;
 const PAUSE: Duration = Duration::from_millis(150);
 
 struct Output {
@@ -530,7 +531,9 @@ fn settled(backend: &dyn Backend, target: &Target) -> Result<(Screen, bool), Fai
     let start = Instant::now();
     thread::sleep(PAUSE);
     let mut screen = backend.read(target)?;
-    while start.elapsed() < SETTLE {
+    let mut reads = 1;
+    while start.elapsed() < SETTLE || reads < READS {
+        reads += 1;
         thread::sleep(PAUSE);
         let next = backend.read(target)?;
         let is_same = next.looks_like(&screen);

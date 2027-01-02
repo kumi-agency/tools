@@ -95,7 +95,7 @@ pub fn quoted(text: &str) -> String {
 impl Node {
     fn base(&self) -> String {
         let id = self.id.as_deref().unwrap_or_default();
-        [&self.part, &self.path, &self.role, &self.label, id].join("\u{1f}")
+        [&self.path, &self.role, &self.label, id].join("\u{1f}")
     }
 
     pub fn text(&self) -> String {

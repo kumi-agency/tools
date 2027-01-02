@@ -322,3 +322,15 @@ fn status_reads_the_target_and_does_not_trust_a_granted_permission() {
         .is(0)
         .has("1.5.0, not tested, only 1.4.1 is");
 }
+
+#[test]
+fn the_dialog_for_the_person_is_no_target() {
+    let place = Place::new();
+    let windows = json!([
+        {"id": "w-1", "app_name": "Notes", "title": "All notes"},
+        {"id": "w-7", "app_name": "osascript", "title": "aui h7k2m"}
+    ]);
+    place.desktop("list-windows", 1, windows);
+    place.aui(&["targets"]).is(0).lacks("w-7");
+    place.aui(&["use", "desktop:w-7"]).is(125);
+}

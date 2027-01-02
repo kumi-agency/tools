@@ -6,7 +6,7 @@ state=$(mktemp -d)
 export AUI_STATE_DIR=$state/aui ASH_SESSION=try
 cd "$state" || exit 1
 sw_vers
-agent-desktop permissions
+! command -v agent-desktop > /dev/null || agent-desktop permissions
 
 desktop() {
   echo 'one' > note.txt
@@ -26,18 +26,15 @@ desktop() {
   sleep 5
   screencapture -x screen.png
   call click e1; is "nobody operates it now" 75
-  call targets
-  ASH_SESSION=person
-  local window
-  window=$(printf '%s\n' "$out" | grep -i osascript | cut -d ' ' -f 1 | head -n 1)
-  call use "$window"; is "the dialog is there" 0
-  call view; has "its question" '看看文字对不对'
-  local comment reject
-  comment=$(number_of '[textfield]')
-  reject=$(number_of '"Reject"')
-  call type "$comment" --clear '少了句号'; is "a comment" 0
-  call click "$reject"; echo "pressed: exit code $code"
-  ASH_SESSION=try
+  local window tree comment reject
+  window=$(agent-desktop list-windows | jq -r '.data[] | select(.app_name == "osascript") | .id')
+  call use "$window"; is "an agent cannot choose the dialog" 125
+  tree=$(agent-desktop snapshot --window-id "$window")
+  out=$tree; has "the dialog has the question" '看看文字对不对'
+  comment=$(jq -r '[.. | objects | select(.role? == "textfield")][0].ref_id' <<< "$tree")
+  reject=$(jq -r '[.. | objects | select(.role? == "button" and .name? == "Reject")][0].ref_id' <<< "$tree")
+  agent-desktop set-value "$comment" '少了句号' > /dev/null
+  agent-desktop click "$reject" > /dev/null
   call wait --timeout 20s; is "rejected" 10; has "the comment" '少了句号'; has "in a dialog" "answered in a dialog"
 }
 
@@ -62,19 +59,49 @@ simulator() {
   call view --find about
   call scroll down; is "scroll" 0
   call key home; is "home" 0
+  xcrun simctl terminate "$device" com.apple.Preferences
   xcrun simctl launch "$device" com.apple.Preferences
-  sleep 3
-  call view --find search
+  sleep 5
   call screen phone.png; is "a picture of a simulator" 0
+  call view --find search
   local search
-  search=$(number_of Search)
-  if [ -n "$search" ]; then
-    call type "$search" 'wifi'; is "type on a simulator" 0
-    call type "$search" --clear '通用'; echo "pasted: exit code $code"
-  fi
+  search=$(number_of '[TextField]')
+  call type "$search" wifi; is "type on a simulator" 0
+  call view --find wifi; has "the text" wifi
+  search=$(number_of '[TextField]')
+  [ -n "$search" ] || { call view; search=$(number_of Field\]); }
+  call type "$search" --clear '通用 日本語'; is "replace it by Chinese" 0
+  call view --find '通用'; has "the Chinese text" '通用 日本語'
   call handoff 'OK?' --no-dialog; is "handoff of a simulator" 0
   person pass 'fine' < /dev/null
   call wait; is "passed" 0; has "its comment" fine
+}
+
+android() {
+  local device=emulator-5554
+  sim-use android init --device "$device"
+  sim-use devices
+  adb -s "$device" shell am start -a android.settings.SETTINGS
+  sleep 10
+  call use "android:$device"; is "use an emulator" 0
+  call view; is "view of an emulator" 0; has "Settings" ettings
+  call view --find search
+  local search
+  search=$(number_of earch)
+  call click "$search"; is "tap" 0
+  sleep 3
+  call view; is "the page for searching" 0
+  search=$(number_of EditText)
+  [ -n "$search" ] || search=$(number_of Field\])
+  call type "$search" '显示 日本語'; is "type on an emulator" 0; has "the text" '显示 日本語'
+  call type "$search" --clear wifi; is "replace it" 0; has "the new text" wifi
+  call key back; is "back" 0
+  call key home; is "home" 0
+  call scroll down; is "scroll" 0
+  call screen android.png; is "a picture of an emulator" 0
+  call handoff 'OK?' --no-dialog; is "handoff of an emulator" 0
+  person reject 'no' < /dev/null
+  call wait; is "rejected" 10
 }
 
 for part in "${@:2}"; do

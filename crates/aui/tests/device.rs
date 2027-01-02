@@ -210,3 +210,18 @@ fn a_crash_is_passed_on() {
     place.aui(&["use", "AAAA-BBBB"]).is(0);
     place.aui(&["view"]).is(0).has("an app has crashed");
 }
+
+#[test]
+fn scrolling_moves_a_control_to_another_region_but_keeps_its_number() {
+    let place = shop();
+    let mut moved = entry(1, "Button", "Buy", [20, 20, 100, 40]);
+    moved["region"] = json!({"kind": "top"});
+    moved["depth"] = json!(7);
+    let more = entry(2, "Button", "More", [20, 500, 100, 40]);
+    place.device("ui", 2, phone(json!([moved, more])));
+    place
+        .aui(&["scroll", "down"])
+        .is(0)
+        .lacks("Buy")
+        .has("+ e4 [Button] \"More\"");
+}

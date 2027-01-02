@@ -106,13 +106,17 @@ jobs:
           retention-days: 3
 
   mac:
-    name: aui on macOS
+    name: aui on ${{ matrix.os }}
     needs: mac-build
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     concurrency:
-      group: aui-mac
+      group: aui-${{ matrix.os }}
       cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, xcode-27]
     env:
       TARGET: aarch64-apple-darwin
     steps:
@@ -124,7 +128,8 @@ jobs:
       - run: tar -xf made/made.tar
       - run: ci/test.sh test aui
       - run: ci/test.sh package aui
-      - uses: actions/upload-artifact@v7
+      - if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v7
         with:
           name: aui-aarch64-apple-darwin
           path: dist/aui-*
@@ -135,3 +140,29 @@ jobs:
         run: |
           brew install lycorp-jp/tap/sim-use
           crates/aui/scripts/try-mac.sh try/aui-*/aui simulator
+
+  android:
+    name: aui on an emulator of Android
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --locked -p aui
+      - run: |
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          image='system-images;android-34;google_apis;x86_64'
+          "$tools/sdkmanager" --install platform-tools emulator "$image" < /dev/null | tail -n 5
+          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          brew install lycorp-jp/tap/sim-use
+      - run: |
+          "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          for _ in $(seq 120); do
+            sleep 5
+            [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" != 1 ] || break
+          done
+          adb devices
+          tail -n 5 emulator.log
+          sleep 20
+          crates/aui/scripts/try-mac.sh target/debug/aui android
