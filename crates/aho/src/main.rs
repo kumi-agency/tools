@@ -5,7 +5,6 @@ mod handover;
 mod hints;
 mod input;
 mod skills;
-mod unsolved;
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};

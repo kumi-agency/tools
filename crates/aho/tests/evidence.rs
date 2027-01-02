@@ -131,18 +131,22 @@ fn a_decision_rests_on_a_run_that_has_passed() {
     work.ash(&["run", CHECK]);
     assert_eq!(
         work.refused(&decision("1"), 1),
-        "error: nothing was noted: run 1 has failed with exit=101; to see it: ash log 1\n"
+        "error: nothing was noted: run 1 ended with exit=101; to see it: ash log 1\n"
     );
     assert!(
         work.refused(&decision("9"), 1)
             .contains("has no run 9; the latest is 1")
     );
-    work.ash(&["run", "aid cat < ../log"]);
-    assert_eq!(
-        work.refused(&["add", "note", "a.py", "x", "fine", "--run", "2"], 1),
-        "error: nothing was noted: run 2 has a test that failed, although it has exit=0 \
-         (test result: FAILED. 1 passed; 1 failed; finished in 0.1s); to see it: ash log 2\n"
-    );
+    let end = "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; finished in 0.1s";
+    work.put("a/test.sh", &format!("echo '{end}'\necho done\n"));
+    work.ash(&["run", "sh test.sh"]);
+    if cfg!(unix) {
+        assert_eq!(
+            work.refused(&["add", "note", "a.py", "x", "fine", "--run", "2"], 1),
+            "error: nothing was noted: run 2 ended with exit=0, but 1 test failed; to see it: \
+             ash log 2\n"
+        );
+    }
     work.ash(&["start", "srv", "--", "aid", "sleep", "60000"]);
     let open = work.refused(&decision("3"), 1);
     assert!(
@@ -190,7 +194,7 @@ fn several_lines_can_name_their_runs() {
     assert_eq!(output.status.code(), Some(1));
     let error = text(&output.stderr);
     assert!(
-        error.contains("line 2, so nothing was noted: run 2 has failed"),
+        error.contains("line 2, so nothing was noted: run 2 ended with exit=101"),
         "{error}"
     );
     let output = work.given(&["add", "-"], &lines.replace("RUN", "1"));

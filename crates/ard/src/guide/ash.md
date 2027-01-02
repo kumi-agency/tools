@@ -1,6 +1,6 @@
 
 `ash` runs builds, tests and servers, and cuts long output around the errors. Leave out `| tail` and `2>&1`: behind a
-pipe, a failed test counts as passed.
+pipe, a failure can get lost.
 
 ```sh
 ash run -- A=1 cargo test                      # variables here; a whole line: ash run 'make && make check'

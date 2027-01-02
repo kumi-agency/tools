@@ -133,6 +133,8 @@ const two = await Promise.all(['last', 'LAST'].map((old, n) =>
   ash.edit('../notes.txt', text => text.replace(old, ['LAST', 'end'][n]))));
 await ash.edit('../notes.txt', text => text);
 await ash.write('../new/status.json', { ok: true });
+await ash.write('../new/empty.txt', '');
+await ash.edit('../new/empty.txt', () => '');
 return [one.added, one.removed, one.diff.includes('+def g(x)'), two.map(t => t.added), one.undo[0]];
 ";
     let edits = [
@@ -159,7 +161,10 @@ return [one.added, one.removed, one.diff.includes('+def g(x)'), two.map(t => t.a
         error.contains("ash.edit has left ../notes.txt as it was"),
         "{error}"
     );
-    assert!(error.contains("[ash] changed: ../new/status.json +3 -0, ../notes.txt +2 -2, "));
+    assert!(error.contains(
+        "[ash] changed: ../new/empty.txt +0 -0, ../new/status.json +3 -0, ../notes.txt +2 -2, "
+    ));
+    assert_eq!(workspace.text("new/empty.txt"), "");
 
     for (code, message) in [
         (

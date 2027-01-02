@@ -11,11 +11,8 @@ use ard::diff;
 use ard::language::Language;
 use ard::model::{Error, ErrorCode};
 use ard::notes::{Code, Evidence, Run, Witness};
-use ash::chosen::{self, Repeated};
-use ash::errors;
 use ash::output::Target;
 use ash::record::Record;
-use ash::rerun;
 use ash::session::{Id, Session, workspace};
 use ash::text::ash;
 
@@ -58,44 +55,10 @@ pub fn of_run(
     })
 }
 
-pub fn is_check(record: &Record) -> bool {
-    match chosen::repeated(&record.job.script) {
-        Repeated::Known(_) => true,
-        Repeated::Unknown(_) => rerun::result(record).is_some(),
-        _ => false,
-    }
-}
-
-pub fn failure(record: &Record) -> Option<String> {
+fn failure(record: &Record) -> Option<String> {
     let target = Target::new(&record.job, record.now());
-    if !target.outcome.is_ok() {
-        return Some(format!("has failed with {}", target.end()));
-    }
-    let result = rerun::result(record).filter(|_| is_check(record));
-    let result = result.filter(|result| tells_of_failure(result))?;
-    let found = errors::find(record.job.log.as_path(), record.job.place.dir.as_path());
-    let is_sure = found.is_ok_and(|found| !found.failed_tests.is_empty());
-    is_sure.then(|| {
-        let result = target.secrets.hide(&result);
-        format!(
-            "has a test that failed, although it has {} ({result})",
-            target.end()
-        )
-    })
-}
-
-pub fn tells_of_failure(result: &str) -> bool {
-    let words = result.split(|c: char| !c.is_alphanumeric());
-    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
-    let is_some = |word: &str| word.parse::<u64>().is_ok_and(|count| count > 0);
-    let is_failure = |word: &str| {
-        let word = word.to_ascii_lowercase();
-        word.starts_with("fail") || word.starts_with("error")
-    };
-    words.contains(&"FAILED")
-        || words
-            .windows(2)
-            .any(|pair| is_some(pair[0]) && is_failure(pair[1]))
+    let is_fine = target.outcome.is_ok() && target.outcome.mismatch.is_none();
+    (!is_fine).then(|| format!("ended with {}", target.end()))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

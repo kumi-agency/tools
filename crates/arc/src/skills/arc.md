@@ -25,7 +25,7 @@ arc node doctor linux                      # what is wrong with it
   and use `--shell '...'` for `$VAR`, `*.rs` or `for`.
 - Exit code 75: the job goes on, also without a connection. Use the `arc wait` command that is printed, and never
   start it again. 125 is `arc` itself, or a node that does not answer.
-- Leave out `| tail` and `2>&1`: behind a pipe, a failed test counts as passed. The whole log stays on the node,
+- Leave out `| tail` and `2>&1`: behind a pipe, a failure can get lost. The whole log stays on the node,
   for `arc log` if you need more.
 - `linux:@` and `-C @` are a directory there that only this worktree has, so nobody else's push replaces it. Push
   again after each change here: a run takes the files that are there, and names those that you have changed since.

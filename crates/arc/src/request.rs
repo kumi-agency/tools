@@ -115,6 +115,8 @@ pub struct Run {
     pub wait_ms: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub origins: Vec<Origin>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allows_failures: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

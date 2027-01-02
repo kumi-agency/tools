@@ -12,7 +12,7 @@ of the command. `ash` is no shell and no sandbox.
 - With names, say what to test again: `ash @web again`.
 - After `--`, every argument reaches the program as it is.
 - Quote a whole command line with `&&`, `|` or `>`, or your own shell takes these.
-- Do not add `| tail`, `| head` or `2>&1`: behind a pipe, a failed test counts as passed, and `&&`
+- Do not add `| tail`, `| head` or `2>&1`: behind a pipe, a failure can get lost, and then `&&`
   goes on. Long output is cut for you, around the lines that look like errors.
 - Do not run a command again to see more of its output: use `ash log`. `Full log:` at the end only
   says where the rest is, so read it only if something is missing.

@@ -35,6 +35,26 @@ fn the_result_is_that_of_the_command() {
         .says("timeout");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_hidden_failure_of_a_test_counts() {
+    let bench = Bench::new();
+    let end = "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; finished in 0.1s";
+    common::put(&bench.far, "test.sh", format!("echo '{end}'\necho done\n"));
+    run(&bench, &["--", "sh", "test.sh"])
+        .failed(1)
+        .says("exit=0, but 1 test failed (");
+    let json = run(&bench, &["--json", "--", "sh", "test.sh"])
+        .failed(1)
+        .json();
+    let result = &json["data"]["results"][0];
+    assert_eq!(result["exit_code"], 1);
+    assert_eq!(result["mismatch"], "1 test failed");
+    run(&bench, &["--allow-failures", "--", "sh", "test.sh"])
+        .ok()
+        .never_says("failed (");
+}
+
 #[test]
 fn nothing_runs_if_something_is_wrong() {
     let bench = Bench::new();

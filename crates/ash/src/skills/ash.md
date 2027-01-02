@@ -23,7 +23,7 @@ ash end                            # the task is done: end everything, keep the 
 ash stats                          # how much of all output was shown
 ```
 
-- Leave out `| tail`, `| head` and `2>&1`: behind a pipe, a failed test counts as passed. If you need more than is
+- Leave out `| tail`, `| head` and `2>&1`: behind a pipe, a failure can get lost. If you need more than is
   shown, use `ash log`, and do not run it again.
 - For what only a shell can do, such as `$VAR`, `*.rs` or `for`, use `--shell '...'`.
 - Exit code 75: it takes more than 15 seconds and goes on. Use the `ash wait` command that is printed.

@@ -21,7 +21,7 @@ Windows (x86_64), on both sides.
   the result. Never start it again instead. Only `arc stop`, its time limit or a restart of the node
   ends it.
 - If you do not know its number any more, `arc status NODE` lists the latest jobs first.
-- Do not add `| tail` or `2>&1`: behind a pipe, a failed test counts as passed, and `&&` goes on. A long output is
+- Do not add `| tail` or `2>&1`: behind a pipe, a failure can get lost, and `&&` goes on. A long output is
   cut on the node around the lines that look like errors. The whole log stays there, for `arc log` if you need more.
 - Commands have no input, so one that asks a question does not hang.
 - Other agents may use the same node. `arc stop NODE --all` only ends the jobs of your session. `NODE:@` and `-C @`

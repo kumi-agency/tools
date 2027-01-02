@@ -1,6 +1,6 @@
 
 test_it() {
-  step "aho: build ard and ash" provide ard ash
+  step "aho: build ard, aed and ash" provide ard aed ash
   step "aho: build aid" provide_aid
   step "aho: install jj" install_jj
   export PATH="$RUNNER_TEMP/provided:$RUNNER_TEMP/jj:$PATH" ARD_TEST_NEEDS_JJ=1

@@ -140,6 +140,10 @@ pub struct RunArgs {
     #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
     pub timeout: Option<Duration>,
 
+    #[arg(help = "Exit code 0 stays, even if the tests or the build in the command have failed")]
+    #[arg(long)]
+    pub allow_failures: bool,
+
     #[arg(help = "Print the whole output as it came, with colours and without a limit")]
     #[arg(long, conflicts_with = "json")]
     pub raw: bool,

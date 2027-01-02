@@ -203,6 +203,7 @@ impl Jobs {
             .collect();
         command.tag = Some(wanted.request.clone());
         command.env_files = self.env_files(&wanted.env_files)?;
+        command.allows_failures = wanted.allows_failures;
         command.ready = wanted.ready.clone().map(|ready| ash::embed::Ready {
             port: ready.port,
             http: ready.http,
@@ -443,6 +444,7 @@ impl Jobs {
         add("end", printed.end.into());
         add("next_line", printed.next_line.into());
         add("silent_ms", run.silent_ms.into());
+        add("mismatch", json!(run.mismatch));
         add("masked_failures", json!(printed.masked_failures));
         add("notes", json!(printed.notes));
         let next = match run.is_running() {

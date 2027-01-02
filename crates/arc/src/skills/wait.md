@@ -24,6 +24,7 @@ one object for each job. If a node did not answer, `retry` has the words of a co
 has objects with `nodes`, `files` (at most 20), their `count`, and a command for each node in `push`. In a result:
 
 - `node`, `run` (the number), `job` (the name), `request`, `dir`, `exit_code`, `signal` and `duration_ms`.
+- `mismatch`, as `1 test failed`, if the command itself returned 0 all the same.
 - `status`: `exited`, `timeout`, `signaled`, `spawn_error`, `stopped`, `cancelled` (by
   `arc run --fail-fast`), `output_limit`, `lost` or `running`. If nothing was run, it is `unreachable`,
   `not_started` or `error`, and if nobody knows, `connection_lost`.

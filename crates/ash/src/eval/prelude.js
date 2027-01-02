@@ -227,7 +227,7 @@
     return { file: path, added, removed, diff, undo: data.undo };
   };
   const written = async (error, file, text, options) =>
-    changed(await acting(ask(error, 'aed', ['write', '--', file], { ...options, input: text })));
+    changed(await acting(ask(error, 'aed', ['write', ...(text ? [] : ['--empty']), '--', file], { ...options, input: text })));
 
   globalThis.ash = Object.freeze({
     run: async (command, options) => result(await acting(send('run', command, options))),

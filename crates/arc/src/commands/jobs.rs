@@ -53,6 +53,7 @@ pub fn run(context: &Context, mut args: RunArgs, has_dashes: bool) -> Result<Res
         input: content_of_input(input)?,
         form,
         time_limit: Some(args.timeout.unwrap_or(DEFAULT_TIMEOUT)).filter(|limit| !limit.is_zero()),
+        allows_failures: args.allow_failures,
     };
     let on = On {
         nodes,
@@ -138,6 +139,7 @@ struct NewJob {
     input: Option<Content>,
     ready: Option<Ready>,
     time_limit: Option<Duration>,
+    allows_failures: bool,
 }
 
 struct On {
@@ -316,6 +318,7 @@ fn launch(
             time_limit_ms: job.time_limit.map(|limit| limit.as_millis() as u64),
             wait_ms: 0,
             origins: watch.origins.get(name).cloned().unwrap_or_default(),
+            allows_failures: job.allows_failures,
         })
     };
     let order = Order {
@@ -410,6 +413,7 @@ pub fn start(context: &Context, mut args: StartArgs, has_dashes: bool) -> Result
         input: content_of_input(input)?,
         form,
         time_limit: args.timeout.filter(|limit| !limit.is_zero()),
+        allows_failures: false,
     };
     let (all, unpushed) = launch(context, on, job, None)?;
     note_late(context, input);

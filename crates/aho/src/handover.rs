@@ -12,11 +12,11 @@ use ash::rerun;
 use ash::session::{Expired, Session, State, Words, now_ms, workspace};
 use ash::targets::whole_path;
 use ash::text::ash;
+use ash::unresolved;
 use serde::Serialize;
 
 use crate::entries::{Entry, Handover, Kind, Store, shown};
 use crate::evidence::{Judge, inside, modified_at};
-use crate::unsolved::failed_and_not_run_again;
 
 pub const MAX_CHARS: usize = 6000;
 const MAX_WORKSPACES: usize = 4;
@@ -349,7 +349,13 @@ fn checks(
 ) -> (Vec<Check>, (Vec<Check>, bool)) {
     let mut records = rerun::latest(session, state, MAX_CHECKS);
     records.sort_by_key(|record| std::cmp::Reverse(record.job.run));
-    let unsolved = failed_and_not_run_again(session, state, &records, MAX_UNSOLVED + 1);
+    let unsolved = records.iter().flat_map(|last| {
+        let dir = &last.job.place.dir;
+        let is_here = |record: &Record| record.job.place.dir == *dir;
+        unresolved::tests(&[last.job.run], session, state, is_here)
+    });
+    let mut unsolved: Vec<Record> = unsolved.collect();
+    unsolved.sort_by_key(|record| std::cmp::Reverse(record.job.run));
     let has_more = unsolved.len() > MAX_UNSOLVED;
     let unsolved = unsolved.iter().take(MAX_UNSOLVED);
     let unsolved = unsolved.map(|record| check(record, &[], true));

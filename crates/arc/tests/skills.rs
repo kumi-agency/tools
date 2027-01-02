@@ -160,6 +160,7 @@ fn project() -> Bench {
     let many = "for i in $(seq 300); do echo line $i; done";
     let near = |name: &str, text: &str| common::put(&bench.near, name, text);
     near("app.toml", "a = 1\n");
+    near("report.json", "{}\n");
     near("dist/config.json", "{}\n");
     near(".gitignore", "dist\n.*\nbin\nown\n");
     near("fix.sh", "echo fixed\n");

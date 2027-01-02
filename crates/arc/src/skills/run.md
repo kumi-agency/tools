@@ -9,8 +9,7 @@ arc run -n linux --script ./fix.sh -- first second               # a script of t
 
 - After `--`, everything reaches the program as it is, even `'$HOME'`, `'&&'` or a line break. Only
   `KEY=VALUE` before the program sets a variable.
-- A single argument without `--` is a command line with `|`, `&&`, `||`, `;`, `KEY=VALUE`, quotes and
-  the usual redirections. Variables, patterns, `$(...)`, `&`, `cd` and the like are refused, and then
+- A single argument without `--` is a command line with `|`, `&&`, `||`, `;`, `KEY=VALUE`, quotes and redirections. Variables, patterns, `$(...)`, `&`, `cd` and the like are refused, and then
   nothing runs. A pipeline fails if any part of it does.
 - `--shell` runs `sh -c` on the node, or `cmd /C` on Windows.
 
@@ -26,7 +25,7 @@ most 8 MB. In a loop, a command gets the input of the loop only if it asks for o
 - Without a `#!` line, the extension says what runs it: `.sh`, `.bash`, `.zsh`, `.fish`, `.py`, `.js`,
   `.rb`, `.pl` or `.lua`, and on Windows also `.ps1`, `.bat` and `.cmd`. Without both, it is `sh`.
 - `@web/fix.sh` works as in `arc push`. Other files it needs have to be in the directory of `-C`.
-- It has at most 1 MB, and stays there for 7 days, where only its user can read it.
+- It has at most 1 MB, and stays there for 7 days.
 
 ## Several nodes
 
@@ -51,16 +50,13 @@ arc run --all -j 1 --fail-fast --detach-after 10m --script ./fix.sh     # one af
 - Each node has a group of its own, in the order of `-n`, or else by name. **Read the last lines first:**
   they name every node on which something is not as it should be.
 - `linux`, `macos`, `x86_64` and `aarch64` are tags that nodes have by themselves.
-- If a name or a tag is unknown, nothing runs anywhere.
 - A node that does not answer does not stop the others. `Retry:` has the command for those on which
   nothing was run.
 - The exit code is that of the first failure in the output, or else 125 if nothing was run on some node, or
   else 75 if a job still runs. **It is 0 only if all have succeeded.**
 - With `--skip-offline`, a node that does not answer is only listed. One that refuses the login counts.
-- A job that goes on after `--detach-after` gives its place in `-j` to the next node.
 - `--fail-fast` ends the command on the others after a failure, and starts it nowhere else. Nothing is started
   either after a job that outlasts `--detach-after`, so give enough time.
-- `arc push` has one destination, so call it for each node.
 
 ## Where it runs, and with what
 
@@ -106,6 +102,8 @@ linux#12` prints the result as `arc run` would have done. `--detach-after 60s` w
 - `exit=N` in the first line becomes `timeout`, `signal=SIGSEGV`, `spawn-error` (not found or not
   executable), `stopped` (by `arc stop`, or when the node was shut down), `output-limit` or `lost` (the
   node has crashed), both with exit code 125. `arc skills wait` has the fields of `--json`.
+- `exit=0, but 1 test failed`: the command hides a failure, as with `| tail`. `arc` returns 1, and with
+  `--allow-failures` 0. `but 0 tests ran` changes no exit code.
 - Other exit codes: 124 the time limit, 126 not executable, 127 not found, 128 + N signal N.
 
 ## Arguments and options

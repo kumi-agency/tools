@@ -173,7 +173,14 @@ pub struct Scope {
 }
 
 const WITH_VALUE: [&str; 5] = ["--count", "--root", "--mark", "--encoding", "--max-chars"];
-const WITHOUT_VALUE: [&str; 5] = ["--json", "--all", "--regex", "-E", "--allow-generated"];
+const WITHOUT_VALUE: [&str; 6] = [
+    "--json",
+    "--all",
+    "--empty",
+    "--regex",
+    "-E",
+    "--allow-generated",
+];
 
 impl Scope {
     pub fn new(paths: &[PathBuf], current: Place) -> Result<Self, Error> {
@@ -352,6 +359,7 @@ mod tests {
             ("aed --json apply a.rs b.rs", "a.rs b.rs"),
             ("aed --json apply --root .. --file c.rs a.rs", "c.rs a.rs"),
             ("aed --json replace --all old new a.rs b.rs", "a.rs b.rs"),
+            ("aed --json write --empty a.rs", "a.rs"),
             ("aed --json replace -E old new --count 2 a.rs", "a.rs"),
             ("aed --json replace --count=2 -old --new a.rs", "a.rs"),
             ("aed --json replace -- --all --root a.rs", "a.rs"),

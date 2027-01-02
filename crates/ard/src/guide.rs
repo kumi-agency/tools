@@ -116,7 +116,7 @@ mod tests {
             "{all}"
         );
         let without_aho = text(|name| name != "aho");
-        for (guide, limit) in [(&all, 4920), (&without_aho, 4550)] {
+        for (guide, limit) in [(&all, 5100), (&without_aho, 4650)] {
             let count = guide.chars().count();
             assert!(count <= limit, "{count}");
         }

@@ -10,7 +10,7 @@
 
 ## Layout
 
-- `crates/ard`, `crates/aed`, `crates/ash`, `crates/arc`, `crates/aho`, `crates/aui`: the tools. The others use `ard` as a library, `arc` and `aho` also `ash`.
+- `crates/ard`, `crates/aed`, `crates/ash`, `crates/arc`, `crates/aho`, `crates/aui`: the tools. The others use `ard` as a library, `arc` and `aho` also `ash`, and `aho` also `aed`.
 - Shared versions of dependencies are in `[workspace.dependencies]`. Each tool has its own version.
 - `ci/plan.py` decides what to test, `ci/TOOL.sh` tests one tool.
 - If GitHub has no Mac within 15 minutes, `.github/workflows/mac.yml` asks for one again.
@@ -46,7 +46,7 @@ cargo test --locked -p TOOL
 
 - After a change of `Cargo.lock`, run `python3 scripts/notices.py`.
 - After a change of a library, test the tools that use it, too.
-- `ash` needs `ard` and `aed` of `target/debug` on `PATH`, `aho` needs `ard`, `ash` and the `aid` of `ash`. `arc` needs `sshd`, `zsh` and `fish`, and `ARC_TEST_ASH` with the path of `ash`.
+- `ash` needs `ard` and `aed` of `target/debug` on `PATH`, `aho` needs `ard`, `aed`, `ash` and the `aid` of `ash`. `arc` needs `sshd`, `zsh` and `fish`, and `ARC_TEST_ASH` with the path of `ash`.
 - CI runs for what is pushed to `main`, on Linux, Windows (`aed`) and macOS. If it fails, repair `main` at once.
 
 ## Measure

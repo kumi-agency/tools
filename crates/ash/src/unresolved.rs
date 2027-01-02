@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 
 use crate::chosen::{self, Repeated};
+use crate::errors;
 use crate::failures::Finder;
 use crate::fold;
 use crate::protocol::Status;
@@ -21,6 +22,18 @@ const MIN_WORD: usize = 4;
 pub struct Failing {
     pub run: u64,
     pub command: String,
+}
+
+impl Failing {
+    fn of(record: Record) -> Self {
+        let job = &record.job;
+        let command = job.script.source().replace('\n', " ");
+        let command = Secrets::of(&job.place).hide(&command).into_owned();
+        Self {
+            run: job.run,
+            command: ard::budget::elide_middle(&command, MAX_COMMAND).into_owned(),
+        }
+    }
 }
 
 pub fn note(failing: &[Failing]) -> Option<String> {
@@ -47,44 +60,78 @@ pub fn besides(
         return Vec::new();
     };
     let area = rerun::area(&latest, state);
+    let is_near = |record: &Record| rerun::area(record, state) == area && is_asked(record);
+    let found = tests(new, session, state, is_near);
+    found.into_iter().map(Failing::of).collect()
+}
+
+pub fn tests(
+    new: &[u64],
+    session: &Session,
+    state: &State,
+    is_meant: impl Fn(&Record) -> bool,
+) -> Vec<Record> {
     let runs = session.runs().into_iter();
     let runs = runs.take_while(|run| *run >= state.first_run);
     let records = runs.take(MAX_LOOKED_AT).filter_map(|run| session.load(run));
     let mut later: Vec<Run> = Vec::new();
-    let mut found = Vec::new();
     for record in records {
         let is_new = new.contains(&record.job.run);
-        if rerun::area(&record, state) != area || !is_new && !is_asked(&record) {
+        if !is_new && !is_meant(&record) {
             continue;
         }
         let run = Run::of(record);
-        if !is_new && run.record.has_failed() && run.is_test() && !run.is_settled(&later) {
-            found.push(run.failing());
-        }
-        later.push(run);
+        let is_left = !is_new && run.is_test() && !run.is_settled(&later) && run.has_failed();
+        later.push(Run { is_left, ..run });
     }
-    found
+    let left = later.into_iter().filter(|run| run.is_left);
+    left.map(|run| run.record).collect()
+}
+
+fn tells_of_failure(result: &str) -> bool {
+    let words = result.split(|c: char| !c.is_alphanumeric());
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    let is_some = |word: &str| word.parse::<u64>().is_ok_and(|count| count > 0);
+    let is_failure = |word: &str| {
+        let word = word.to_ascii_lowercase();
+        word.starts_with("fail") || word.starts_with("error")
+    };
+    words.contains(&"FAILED")
+        || words
+            .windows(2)
+            .any(|pair| is_some(pair[0]) && is_failure(pair[1]))
 }
 
 struct Run {
     record: Record,
     runners: Vec<Runner>,
+    is_left: bool,
 }
 
 impl Run {
     fn of(record: Record) -> Self {
         let runners = Watched::of(&record.job.script).runners;
-        Self { record, runners }
+        Self {
+            record,
+            runners,
+            is_left: false,
+        }
     }
 
-    fn failing(&self) -> Failing {
-        let job = &self.record.job;
-        let command = job.script.source().replace('\n', " ");
-        let command = Secrets::of(&job.place).hide(&command).into_owned();
-        Failing {
-            run: job.run,
-            command: ard::budget::elide_middle(&command, MAX_COMMAND).into_owned(),
+    fn has_failed(&self) -> bool {
+        let outcome = &self.record.outcome;
+        if !self.record.has_failed() {
+            return false;
         }
+        if outcome.status != Status::Exited || outcome.mismatch.is_some() {
+            return true;
+        }
+        let log = self.record.job.log.as_path();
+        let found = errors::find(log, self.record.job.place.dir.as_path()).unwrap_or_default();
+        let mut errors = found.first.iter();
+        !found.failed_tests.is_empty()
+            || errors.any(|error| error.place.file.is_some())
+            || rerun::result(&self.record).is_some_and(|result| tells_of_failure(&result))
     }
 
     fn is_test(&self) -> bool {

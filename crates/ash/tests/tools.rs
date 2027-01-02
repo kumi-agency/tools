@@ -613,7 +613,7 @@ fn both_are_shown_as_they_are() {
         &["ard", "read", "doc.md:1-120"][..],
         &["ard", "read", "no-such-file.md"],
         &["aed", "replace", "400. error", "400. warning", "doc.md"],
-        &["aed", "replace", "no such text", "x", "doc.md"],
+        &["aed", "rename", "nosuchword", "x", "doc.md"],
     ] {
         fs::copy(workspace.path("doc.md"), workspace.path("a/doc.md")).unwrap();
         fs::copy(workspace.path("doc.md"), workspace.path("b/doc.md")).unwrap();
