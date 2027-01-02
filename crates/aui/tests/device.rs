@@ -250,3 +250,35 @@ fn a_field_without_a_label_keeps_its_number_when_its_text_changes() {
         .is(0)
         .has("~ e1 [TextField] value=\"Wifi\"");
 }
+
+#[test]
+fn a_field_is_named_by_its_hint_and_not_by_its_text() {
+    let place = Place::new();
+    let with = |text: &str| {
+        let mut field = entry(1, "TextField", text, [0, 0, 100, 40]);
+        field["hint"] = json!("Search settings");
+        phone(json!([field]))
+    };
+    place.device("ui", 1, with("Search settings"));
+    place.device("ui", 2, with("Search settings"));
+    place.device("ui", 3, with("显示"));
+    place.device("tap", 1, json!({}));
+    place.device("type", 1, json!({}));
+    place.aui(&["use", "emulator-5554"]).is(0);
+    place
+        .aui(&["view"])
+        .is(0)
+        .has("e1 [TextField] \"Search settings\"\n");
+    place
+        .aui(&["type", "e1", "显示"])
+        .is(0)
+        .has("~ e1 [TextField] \"Search settings\" value=\"显示\"");
+}
+
+#[test]
+fn a_page_that_opens_late_is_still_seen() {
+    let place = shop();
+    let next = phone(json!([entry(1, "Button", "Pay", [20, 100, 100, 40])]));
+    place.device("ui", 6, next);
+    place.aui(&["click", "e1"]).is(0).has("[Button] \"Pay\"");
+}

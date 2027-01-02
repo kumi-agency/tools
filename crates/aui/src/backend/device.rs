@@ -227,15 +227,23 @@ fn screen(data: &Value) -> Option<Screen> {
         let is_field = ["Field", "TextArea", "TextView", "EditText"]
             .iter()
             .any(|name| role.contains(name));
-        let label = text("label").filter(|label| !is_field || entry["value"] != *label);
-        let label = label.or(text("hint")).unwrap_or_default();
+        let (said, hint) = (text("label"), text("hint"));
+        let mut value = entry["value"].as_str();
+        let label = match (is_field, said, hint) {
+            (true, said, Some(hint)) => {
+                value = value.or(said).filter(|value| *value != hint);
+                hint
+            }
+            (true, Some(said), None) if value == Some(said) => "",
+            _ => said.or(hint).unwrap_or_default(),
+        };
         let states = entry["states"].as_array().into_iter().flatten();
         let states = states.filter_map(Value::as_str);
         let states = states.filter(|state| !state.starts_with("value="));
         nodes.push(Node {
             role: role.to_owned(),
             label: label.to_owned(),
-            value: entry["value"].as_str().map(str::to_owned),
+            value: value.map(str::to_owned),
             id: text("uniqueId").or(text("resource_id")).map(str::to_owned),
             states: states.map(str::to_owned).collect(),
             part: text_of_region(&entry["region"]),

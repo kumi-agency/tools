@@ -30,6 +30,7 @@ use store::Open;
 const MAX_CHARS: usize = 6000;
 const REJECTED: u8 = 10;
 const SETTLE: Duration = Duration::from_millis(2500);
+const LATE: Duration = Duration::from_millis(1500);
 const READS: u32 = 4;
 const PAUSE: Duration = Duration::from_millis(150);
 
@@ -527,8 +528,15 @@ fn picture(open: &Open, path: &Path) -> Result<Output, Failure> {
     Ok(Output::new(text, json!({"path": path, "bytes": size})))
 }
 
-fn settled(backend: &dyn Backend, target: &Target) -> Result<(Screen, bool), Failure> {
+fn settled(
+    backend: &dyn Backend,
+    target: &Target,
+    before: Option<&Screen>,
+) -> Result<(Screen, bool), Failure> {
     let start = Instant::now();
+    let is_late = |screen: &Screen| {
+        start.elapsed() < LATE && before.is_some_and(|before| before.looks_like(screen))
+    };
     thread::sleep(PAUSE);
     let mut screen = backend.read(target)?;
     let mut reads = 1;
@@ -538,7 +546,7 @@ fn settled(backend: &dyn Backend, target: &Target) -> Result<(Screen, bool), Fai
         let next = backend.read(target)?;
         let is_same = next.looks_like(&screen);
         screen = next;
-        if is_same {
+        if is_same && !is_late(&screen) {
             return Ok((screen, true));
         }
     }
@@ -581,7 +589,7 @@ fn act(
     };
     let delivery = backend.act(&target, action, node.as_ref(), is_headed)?;
     let head = format!("[aui] {} {what}: {}", cli.command.name(), delivery.name());
-    let (screen, is_still) = match settled(backend.as_ref(), &target) {
+    let (screen, is_still) = match settled(backend.as_ref(), &target, before.as_ref()) {
         Ok(read) => read,
         Err(failure) => return Ok(unseen(open, &head, delivery, &failure)),
     };
