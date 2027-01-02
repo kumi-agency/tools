@@ -1,0 +1,15 @@
+[package]
+name = "aui"
+version = "0.1.0"
+edition.workspace = true
+description = "Look at and operate apps on the desktop, iOS simulators and Android, and let a person accept or reject the result, for AI agents"
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ard.workspace = true
+clap = { workspace = true, features = ["suggestions"] }
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true

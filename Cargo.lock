@@ -144,6 +144,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aui"
+version = "0.1.0"
+dependencies = [
+ "ard",
+ "clap",
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

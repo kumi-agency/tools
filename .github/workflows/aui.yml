@@ -1,0 +1,137 @@
+name: aui
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/aui.yml
+      - ci/aui.sh
+      - crates/aui/**
+      - crates/ard/Cargo.toml
+      - crates/ard/src/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    name: aui ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    concurrency:
+      group: aui-${{ matrix.target }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+      - run: rustup target add "$TARGET"
+      - run: ci/test.sh package aui
+      - if: ${{ !cancelled() }}
+        run: ci/test.sh test aui
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aui-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  desktop:
+    name: aui on a desktop of Linux
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: aui-x86_64-unknown-linux-musl
+          path: packages
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb dbus-x11 at-spi2-core openbox gnome-calculator zenity
+          npm install -g agent-desktop@1.4.1
+          tar -xzf packages/*.tar.gz -C packages --strip-components=1
+      - run: XDG_RUNTIME_DIR=$(mktemp -d) xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- crates/aui/scripts/try-linux.sh packages/aui
+
+  mac-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TARGET: aarch64-apple-darwin
+    defaults:
+      run:
+        shell: bash
+        working-directory: /Users/runner/work/tools/tools
+    steps:
+      - uses: actions/checkout@v7
+      - working-directory: /
+        run: |
+          sudo mkdir -p /Users/runner/work
+          sudo mount --bind /home/runner/work /Users/runner/work
+      - run: |
+          rustup target add "$TARGET"
+          python3 -m pip install --target "$RUNNER_TEMP/zig" --require-hashes -r ci/zig.txt
+          echo "PYTHONPATH=$RUNNER_TEMP/zig" >> "$GITHUB_ENV"
+          cargo install --locked --debug cargo-zigbuild@0.25.1
+      - run: ci/test.sh package aui
+      - run: ci/test.sh test aui
+      - run: |
+          sort -u "target/made/$TARGET/aui/programs" | sed "s|^$PWD/||" > programs
+          tar -cf made.tar dist target/made -T programs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: made-aui
+          path: made.tar
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 3
+
+  mac:
+    name: aui on macOS
+    needs: mac-build
+    runs-on: macos-latest
+    timeout-minutes: 30
+    concurrency:
+      group: aui-mac
+      cancel-in-progress: true
+    env:
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: made-aui
+          path: made
+      - run: tar -xf made/made.tar
+      - run: ci/test.sh test aui
+      - run: ci/test.sh package aui
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aui-aarch64-apple-darwin
+          path: dist/aui-*
+      - run: |
+          npm install -g agent-desktop@1.4.1
+          crates/aui/scripts/try-mac.sh try/aui-*/aui desktop
+      - if: ${{ !cancelled() }}
+        run: |
+          brew install lycorp-jp/tap/sim-use
+          crates/aui/scripts/try-mac.sh try/aui-*/aui simulator

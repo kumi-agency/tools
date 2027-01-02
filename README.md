@@ -7,7 +7,7 @@ Command-line tools for AI agents. The documentation is in the programs: `TOOL sk
 - [ash](crates/ash): run commands
 - [arc](crates/arc): run commands and move files on other machines
 - [aho](crates/aho): agent handover: show where the work stands, and keep decisions, steps and notes about code
-- [aui](aui): operate user interfaces, experiments only
+- [aui](crates/aui): look at and operate apps on the desktop, iOS simulators and Android, and let a person accept or reject the result
 
 Development: [AGENTS.md](AGENTS.md)
 

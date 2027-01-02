@@ -10,12 +10,13 @@
 
 ## Layout
 
-- `crates/ard`, `crates/aed`, `crates/ash`, `crates/arc`, `crates/aho`: the tools. The others use `ard` as a library, `arc` and `aho` also `ash`.
+- `crates/ard`, `crates/aed`, `crates/ash`, `crates/arc`, `crates/aho`, `crates/aui`: the tools. The others use `ard` as a library, `arc` and `aho` also `ash`.
 - Shared versions of dependencies are in `[workspace.dependencies]`. Each tool has its own version.
 - `ci/plan.py` decides what to test, `ci/TOOL.sh` tests one tool.
 - If GitHub has no Mac within 15 minutes, `.github/workflows/mac.yml` asks for one again.
 - Programs and tests for macOS are built on Linux with `cargo-zigbuild`, a Mac only runs them: `ci/apple.sh`. Packages are built without the cache.
-- `aui/probes/macos` is a separate package.
+- `aui/probes/macos` is a separate package, which `crates/aui` does not use.
+- `crates/aui` is tested by `.github/workflows/aui.yml`, also with the real programs that it calls. It is not in `ci/plan.py` and cannot be released yet.
 
 ## jj
 
