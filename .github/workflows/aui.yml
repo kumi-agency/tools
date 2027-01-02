@@ -167,8 +167,12 @@ jobs:
       - run: cargo build --locked -p aui
       - run: |
           swift --version
-          JAVA_HOME=$JAVA_HOME_21_X64 sim-use/scripts/install-linux.sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          JAVA_HOME=$JAVA_HOME_21_X64 sim-use/scripts/install-linux.sh > install.log 2>&1 || tail -n 3 install.log
+          find -L sim-use/.build -name '*AndroidBackend*' -not -path '*/checkouts/*' | grep -iE 'resources|bundle' | head
+          built=$(dirname "$(realpath sim-use/.build/release/sim-use)")
+          ls "$built"
+          "$built/sim-use" --version
+          echo "$built" >> "$GITHUB_PATH"
       - run: |
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
           for _ in $(seq 60); do
