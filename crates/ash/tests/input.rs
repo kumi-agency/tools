@@ -8,6 +8,7 @@ use std::{env, fs, thread};
 
 use common::{Output, Workspace, finish};
 
+#[cfg(unix)]
 const LEFT_OUT: &str = "[ash] the input of what is around this call, such as a loop, was left \
                         alone; --stdin passes it on\n";
 const LATE: &str = "an input came only after the start";
@@ -100,6 +101,34 @@ fn an_idle_pipe_is_no_input() {
         }
     }
     assert!(start.elapsed() < Duration::from_secs(15));
+    drop(writer);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_idle_pipe_is_no_input_if_something_else_is_put_aside() {
+    use std::os::{fd::OwnedFd, unix::net::UnixStream};
+
+    let workspace = Workspace::new();
+    let (reader, writer) = pipe().unwrap();
+    for shell in shells() {
+        for script in [
+            "{ \"$ASH\" run -- sh; } 2>/dev/null; exit $?",
+            "f() { \"$ASH\" run -- aid cat; }; f 2>/dev/null; exit $?",
+        ] {
+            let (stderr, _other) = UnixStream::pair().unwrap();
+            let mut command = in_shell(&workspace, &shell, script);
+            command.stdin(reader.try_clone().unwrap());
+            command.stderr(OwnedFd::from(stderr));
+            let start = Instant::now();
+            let output = command.output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(start.elapsed() < Duration::from_secs(5), "{output:?}");
+        }
+        let slow = "(sleep 0.5; echo aid out x) | { \"$ASH\" run -- sh; }";
+        let output = finish(in_shell(&workspace, &shell, slow), "");
+        assert_eq!((output.exit, &*output.body()), (0, "x\n"), "{output:?}");
+    }
     drop(writer);
 }
 

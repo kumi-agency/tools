@@ -32,4 +32,4 @@ ash eval --fix 'OLD' 'NEW'    # change that script and run it: finished calls ar
 - There is no `require`, but `ash.read('a.py')`, `ash.ard([...])` and `ash.aed([...])`. The rest: `ash skills eval`.
 
 Name another repository first: `ash bind lib ../lib`. Then `@lib` or `@lib/a.py` is a path in `ard` and `aed`, and
-`ash @lib -- CMD` runs there.
+`ash @lib -- CMD` runs there. A heredoc or pipe reaches it as usual.

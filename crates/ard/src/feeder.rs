@@ -315,7 +315,7 @@ mod sys {
                 Stdin::Same => {
                     pid = process.parent;
                     if process.is_shell() {
-                        if has_put_aside_input(&process, own) {
+                        if has_put_aside_input(&process, own) && !is_idle(&process, own) {
                             let forks_first = ["bash", "zsh", "fish"];
                             let is_sure = forks_first.iter().any(|name| process.is(name));
                             return match shell.is_some() || is_sure {
@@ -333,7 +333,7 @@ mod sys {
                 }
                 Stdin::Other | Stdin::Unknown => {
                     return match shell {
-                        Some(shell) if feeds(&shell) => Feeder::Group,
+                        Some(shell) if feeds(shell.pid) => Feeder::Group,
                         Some(_) => Feeder::Inherited,
                         None => Feeder::Launcher,
                     };
@@ -362,11 +362,18 @@ mod sys {
         found.iter().any(|one| !is_written(one))
     }
 
-    fn feeds(shell: &Process) -> bool {
+    fn is_idle(shell: &Process, own: &Metadata) -> bool {
+        own.file_type().is_fifo()
+            && state(Duration::ZERO) == State::Silent
+            && !feeds(shell.pid)
+            && !feeds(shell.parent)
+    }
+
+    fn feeds(shell: i32) -> bool {
         let Some(own) = input() else {
             return false;
         };
-        let children = children(shell.pid).into_iter();
+        let children = children(shell).into_iter();
         children.filter_map(output).any(|pipe| pipe == own)
     }
 
