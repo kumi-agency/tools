@@ -65,6 +65,7 @@ pub struct Command {
     pub tag: Option<String>,
     pub ready: Option<Ready>,
     pub time_limit: Option<Duration>,
+    pub input: Option<Vec<u8>>,
 }
 
 impl Command {
@@ -90,6 +91,7 @@ impl Command {
             tag: None,
             ready: None,
             time_limit: Some(DEFAULT_JOB_TIMEOUT),
+            input: None,
         }
     }
 }
@@ -303,6 +305,8 @@ impl Host {
         let take =
             |state: &mut crate::session::State| Ok((state.take_numbers(1), session.folder_id()));
         let (run, folder) = session.update(take)?;
+        let input = command.input.map(|content| session.input(&content));
+        let input = input.transpose()?;
         let job = Job {
             run,
             call: run,
@@ -312,7 +316,7 @@ impl Host {
             options: Overrides::default(),
             timeout_ms: command.time_limit.map(|limit| limit.as_millis() as u64),
             capture: Mode::Merged,
-            takes_stdin: false,
+            takes_stdin: input.is_some(),
             log: session.log(run).into(),
             record: session.record(run).into(),
             log_limit: match command.time_limit {
@@ -333,7 +337,7 @@ impl Host {
             is_alone: true,
             name: Some(self.voice.name().to_owned()),
         };
-        Connection::start_alone(start)?;
+        Connection::start_alone(start, input)?;
         self.run(run)
     }
 

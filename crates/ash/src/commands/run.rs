@@ -18,7 +18,7 @@ use ash::session::{Session, State};
 use ash::targets::{self, Aim};
 use ash::text::Text;
 
-use super::{Context, Response};
+use super::{Context, Response, input};
 use crate::cli::{HowArgs, RunArgs};
 use crate::hints;
 
@@ -39,10 +39,11 @@ pub fn run(
     for place in &mut places {
         place.own_env.files.clone_from(&files);
     }
+    let input = input::choose(args.how.stdin, &script, places.len())?;
     let request = jobs::Run {
         places,
         script,
-        takes_stdin: args.how.stdin,
+        takes_stdin: input.is_given(),
         capture: Mode::Merged,
         options,
         called_at,
@@ -54,6 +55,7 @@ pub fn run(
         request,
         &args.how,
         |targets| {
+            input::add_note(input, &mut targets[0]);
             call.add_notes(targets, &words);
         },
     )
@@ -69,9 +71,6 @@ pub fn execute(
 ) -> Result<Response, Error> {
     let config = Config::resolve(&request.options, variable)?;
     let compares = config::compares(variable)? && !how.full;
-    if how.stdin && request.places.len() > 1 {
-        return Err(Error::usage("--stdin works with one directory only"));
-    }
     let mut result = jobs::run(request, session, state, &config)?;
     if compares && !how.raw && !context.is_json {
         rerun::compare_all(&mut result.targets, session);

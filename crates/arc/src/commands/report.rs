@@ -143,6 +143,7 @@ pub struct Report<'a> {
     pub max_total: usize,
     pub skips_offline: bool,
     pub shows_command: bool,
+    pub needs_input: bool,
     pub again: &'a (dyn Fn(&[&str]) -> Vec<String> + Sync),
 }
 
@@ -347,7 +348,11 @@ impl Report<'_> {
                 true => ard::budget::elide_middle(&again, MAX_COMMAND).into_owned(),
                 false => again,
             };
-            text += &format!("      Retry: `{again}`\n");
+            let input = match self.needs_input {
+                true => ", with the same input",
+                false => "",
+            };
+            text += &format!("      Retry: `{again}`{input}\n");
         }
         text
     }
@@ -476,6 +481,9 @@ impl Report<'_> {
         });
         if let Some(retry) = self.retry(&all) {
             data["retry"] = json!(retry);
+            if self.needs_input {
+                data["retry_needs_input"] = json!(true);
+            }
         }
         let mut envelope = Envelope::new(self.command, exit == 0, data);
         envelope.truncated = is_truncated;

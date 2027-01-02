@@ -62,8 +62,7 @@ pub fn run(
         .collect();
     let leave_at = config.detach_after.map(|time| run.called_at + time);
     let input = run.takes_stdin.then(own_input).transpose();
-    let input =
-        input.map_err(|error| Error::io(format!("cannot read the input of ash: {error}")))?;
+    let input = input.map_err(|error| no_input(&error))?;
     let takes = Takes {
         input,
         signals: true,
@@ -76,6 +75,10 @@ pub fn run(
         target.outcome.notes.extend(twin);
     }
     Ok(call)
+}
+
+pub fn no_input(error: &io::Error) -> Error {
+    Error::io(format!("cannot read the input of ash: {error}"))
 }
 
 pub struct Started {

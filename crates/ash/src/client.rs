@@ -133,8 +133,12 @@ impl Connection {
         }));
     }
 
-    pub fn start_alone(start: Start) -> Result<(), Error> {
-        let mut connection = Self::open(start, Takes::default())?;
+    pub fn start_alone(start: Start, input: Option<Input>) -> Result<(), Error> {
+        let takes = Takes {
+            input,
+            ..Takes::default()
+        };
+        let mut connection = Self::open(start, takes)?;
         let until = Instant::now() + PATIENCE;
         let states = loop {
             if let Some(states) = connection.states.take() {

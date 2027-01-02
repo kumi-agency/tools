@@ -13,7 +13,7 @@ use ash::text::ash;
 
 use super::background::{begin, not_set};
 use super::run::execute;
-use super::{Context, Response};
+use super::{Context, Response, input};
 use crate::cli::{AgainArgs, HowArgs};
 
 pub fn again(context: &Context, args: AgainArgs, called_at: Instant) -> Result<Response, Error> {
@@ -67,9 +67,10 @@ pub fn again(context: &Context, args: AgainArgs, called_at: Instant) -> Result<R
         });
     }
 
-    if first.takes_stdin && !args.how.stdin {
+    let input = input::choose(args.how.stdin, &first.script, places.len())?;
+    if first.takes_stdin && !input.is_given() {
         let message = format!(
-            "#{} has read an input, which is not kept; give it again with --stdin",
+            "#{0} has read an input, which is not kept; give it again, as in: ash again {0} < FILE",
             first.run
         );
         return Err(Error::usage(message));
@@ -77,7 +78,7 @@ pub fn again(context: &Context, args: AgainArgs, called_at: Instant) -> Result<R
     let request = jobs::Run {
         places,
         script: first.script.clone(),
-        takes_stdin: args.how.stdin,
+        takes_stdin: input.is_given(),
         capture: Mode::Merged,
         options: given.or(first.options.clone()),
         called_at,
@@ -89,6 +90,7 @@ pub fn again(context: &Context, args: AgainArgs, called_at: Instant) -> Result<R
         request,
         &args.how,
         |targets| {
+            input::add_note(input, &mut targets[0]);
             for (target, job) in targets.iter_mut().zip(&jobs) {
                 mark(target, job);
             }

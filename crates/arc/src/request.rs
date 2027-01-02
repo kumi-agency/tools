@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::model::{Error, exit};
-use crate::script::Script;
+use crate::script::{Content, Script};
 use crate::sync::{Source, Summary};
 use crate::tree::Entry;
 
@@ -102,6 +102,8 @@ pub struct Run {
     pub name: Option<String>,
     pub dir: Option<String>,
     pub form: Form,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<Content>,
     pub env: Variables,
     pub env_files: Vec<String>,
     pub ready: Option<Ready>,

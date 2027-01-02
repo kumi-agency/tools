@@ -188,6 +188,8 @@ impl Jobs {
                 Command::program(&dir, &script.write(&folder)?)
             }
         };
+        let input = wanted.input.as_ref();
+        command.input = input.map(|input| input.as_bytes().to_vec());
         command.label = Some(self.context.node.clone());
         command.time_limit = wanted.time_limit_ms.map(Duration::from_millis);
         let home = wanted.env.get("HOME");

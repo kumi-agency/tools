@@ -51,24 +51,76 @@ pub enum Unread {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Offer {
+    Nothing,
+    Given,
+    Silent,
+    Maybe,
+    Around,
+    Above,
+    Commands,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(windows, allow(dead_code))]
 enum Feeder {
     Shell,
     Launcher,
     Shared,
+    Program,
     Group,
+    Mixed,
     Inherited,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum State {
+pub enum State {
     Waiting,
     Ended,
     Silent,
 }
 
 pub fn choose(asks_for_directory: bool) -> Source {
-    sys::look(asks_for_directory)
+    sys::look(
+        Source::Directory(None),
+        Source::Directory(Some(Unread::Silent)),
+        move |feeder, state| decide(feeder, asks_for_directory, state),
+    )
+}
+
+pub fn offer() -> Offer {
+    sys::look(Offer::Nothing, Offer::Silent, |feeder, state| {
+        offered(feeder, state)
+    })
+}
+
+pub fn state() -> State {
+    sys::look(State::Ended, State::Silent, |_, state| {
+        state(Duration::ZERO)
+    })
+}
+
+pub fn is_empty() -> bool {
+    let is_over = |_, state: &dyn Fn(Duration) -> State| state(PATIENCE) == State::Ended;
+    sys::look(true, false, is_over)
+}
+
+fn offered(feeder: Feeder, state: impl Fn(Duration) -> State) -> Offer {
+    let patience = match feeder {
+        Feeder::Shell => return Offer::Given,
+        Feeder::Launcher => PATIENCE,
+        _ => Duration::ZERO,
+    };
+    match (feeder, state(patience)) {
+        (_, State::Ended) => Offer::Nothing,
+        (Feeder::Mixed, _) => Offer::Maybe,
+        (Feeder::Group, _) | (Feeder::Inherited, State::Waiting) => Offer::Around,
+        (Feeder::Program, State::Waiting) => Offer::Above,
+        (Feeder::Shared, State::Waiting) => Offer::Commands,
+        (Feeder::Shared | Feeder::Program, State::Silent) => Offer::Nothing,
+        (_, State::Silent) => Offer::Silent,
+        (_, State::Waiting) => Offer::Given,
+    }
 }
 
 fn decide(
@@ -76,11 +128,12 @@ fn decide(
     asks_for_directory: bool,
     state: impl FnOnce(Duration) -> State,
 ) -> Source {
-    if feeder == Feeder::Shared || asks_for_directory {
+    if matches!(feeder, Feeder::Shared | Feeder::Program) || asks_for_directory {
         return Source::Directory(match state(Duration::ZERO) {
             State::Ended => None,
             State::Silent
-                if asks_for_directory && !matches!(feeder, Feeder::Shell | Feeder::Group) =>
+                if asks_for_directory
+                    && !matches!(feeder, Feeder::Shell | Feeder::Group | Feeder::Mixed) =>
             {
                 None
             }
@@ -90,7 +143,7 @@ fn decide(
     }
     match feeder {
         Feeder::Shell => return Source::Stdin,
-        Feeder::Group => return Source::Unclear,
+        Feeder::Group | Feeder::Mixed => return Source::Unclear,
         Feeder::Inherited => {
             return match state(Duration::ZERO) {
                 State::Waiting => Source::Unclear,
@@ -98,7 +151,7 @@ fn decide(
                 State::Silent => Source::Directory(Some(Unread::Silent)),
             };
         }
-        Feeder::Launcher | Feeder::Shared => {}
+        Feeder::Launcher | Feeder::Shared | Feeder::Program => {}
     }
     match state(PATIENCE) {
         State::Waiting => Source::Stdin,
@@ -149,14 +202,18 @@ mod sys {
 
     use super::*;
 
-    pub fn look(asks_for_directory: bool) -> Source {
+    pub fn look<T>(
+        nothing: T,
+        _: T,
+        decide: impl FnOnce(Feeder, &dyn Fn(Duration) -> State) -> T,
+    ) -> T {
         let stdin = ManuallyDrop::new(unsafe { File::from_raw_fd(0) });
         let Ok(metadata) = stdin.metadata() else {
-            return Source::Directory(None);
+            return nothing;
         };
         let kind = metadata.file_type();
         if metadata.is_file() {
-            return decide(feeder(&metadata), asks_for_directory, |_| {
+            return decide(feeder(&metadata), &|_| {
                 let position = unsafe { libc::lseek(0, 0, libc::SEEK_CUR) };
                 if u64::try_from(position).is_ok_and(|position| position >= metadata.len()) {
                     State::Ended
@@ -166,9 +223,9 @@ mod sys {
             });
         }
         if !kind.is_fifo() && !kind.is_socket() {
-            return Source::Directory(None);
+            return nothing;
         }
-        decide(feeder(&metadata), asks_for_directory, state)
+        decide(feeder(&metadata), &state)
     }
 
     fn state(patience: Duration) -> State {
@@ -259,11 +316,16 @@ mod sys {
                     pid = process.parent;
                     if process.is_shell() {
                         if has_put_aside_input(&process, own) {
-                            return Feeder::Group;
+                            let forks_first = ["bash", "zsh", "fish"];
+                            let is_sure = forks_first.iter().any(|name| process.is(name));
+                            return match shell.is_some() || is_sure {
+                                true => Feeder::Group,
+                                false => Feeder::Mixed,
+                            };
                         }
                         shell = Some(process);
                     } else if !WRAPPERS.contains(&process.name.as_str()) {
-                        return Feeder::Shared;
+                        return Feeder::Program;
                     }
                 }
                 Stdin::Other if process.is_shell() => {
@@ -586,26 +648,27 @@ mod sys {
 
     const STEP: Duration = Duration::from_millis(10);
 
-    pub fn look(asks_for_directory: bool) -> Source {
+    pub fn look<T: Send + 'static>(
+        nothing: T,
+        no_answer: T,
+        decide: impl FnOnce(Feeder, &dyn Fn(Duration) -> State) -> T + Send + 'static,
+    ) -> T {
         let (sender, answer) = mpsc::channel();
-        thread::spawn(move || sender.send(examine(asks_for_directory)));
-        let answer = answer.recv_timeout(4 * PATIENCE);
-        answer.unwrap_or(Source::Directory(Some(Unread::Silent)))
+        thread::spawn(move || sender.send(examine(nothing, decide)));
+        answer.recv_timeout(4 * PATIENCE).unwrap_or(no_answer)
     }
 
-    fn examine(asks_for_directory: bool) -> Source {
+    fn examine<T>(nothing: T, decide: impl FnOnce(Feeder, &dyn Fn(Duration) -> State) -> T) -> T {
         let stdin = unsafe { GetStdHandle(STD_INPUT_HANDLE) };
         if stdin.is_null() || stdin == INVALID_HANDLE_VALUE {
-            return Source::Directory(None);
+            return nothing;
         }
         match unsafe { GetFileType(stdin) } {
-            FILE_TYPE_DISK => decide(Feeder::Launcher, asks_for_directory, |_| rest_of(stdin)),
+            FILE_TYPE_DISK => decide(Feeder::Launcher, &|_| rest_of(stdin)),
             FILE_TYPE_PIPE if !io::stdin().is_terminal() => {
-                decide(feeder(stdin), asks_for_directory, |patience| {
-                    state(stdin, patience)
-                })
+                decide(feeder(stdin), &|patience| state(stdin, patience))
             }
-            _ => Source::Directory(None),
+            _ => nothing,
         }
     }
 
@@ -655,7 +718,7 @@ mod sys {
         } else if parent.is_some_and(|(_, parent)| *parent == maker) {
             Feeder::Launcher
         } else {
-            Feeder::Shared
+            Feeder::Program
         }
     }
 
@@ -743,6 +806,29 @@ mod tests {
                 _ => None,
             };
             assert_eq!(found, Directory(unread), "{feeder:?} {state:?}");
+        }
+    }
+
+    #[test]
+    fn a_command_gets_what_is_surely_for_it() {
+        use Offer::{Above, Around, Commands, Given, Maybe, Nothing, Silent};
+        for (feeder, waiting, silent, ended) in [
+            (Feeder::Shell, Given, Given, Given),
+            (Feeder::Launcher, Given, Silent, Nothing),
+            (Feeder::Shared, Commands, Nothing, Nothing),
+            (Feeder::Program, Above, Nothing, Nothing),
+            (Feeder::Group, Around, Around, Nothing),
+            (Feeder::Mixed, Maybe, Maybe, Nothing),
+            (Feeder::Inherited, Around, Silent, Nothing),
+        ] {
+            for (state, expected) in [
+                (State::Waiting, waiting),
+                (State::Silent, silent),
+                (State::Ended, ended),
+            ] {
+                let found = offered(feeder, |_| state);
+                assert_eq!(found, expected, "{feeder:?} {state:?}");
+            }
         }
     }
 

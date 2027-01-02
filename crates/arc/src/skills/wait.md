@@ -19,7 +19,8 @@ arc wait linux --request 3f9c0d41...            # a job of which you never saw t
 ## The fields of a job
 
 With `--json`, `data` of `arc run`, `start` and `wait` has the `exit_code` of the call and `results` with
-one object for each job. If a node did not answer, `retry` has the words of a command for it. In a result:
+one object for each job. If a node did not answer, `retry` has the words of a command for it, and
+`retry_needs_input` is `true` if that needs the same input again. In a result:
 
 - `node`, `run` (the number), `job` (the name), `request`, `dir`, `exit_code`, `signal` and `duration_ms`.
 - `status`: `exited`, `timeout`, `signaled`, `spawn_error`, `stopped`, `cancelled` (by

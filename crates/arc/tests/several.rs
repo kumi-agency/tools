@@ -155,6 +155,19 @@ fn a_node_that_does_not_answer_is_no_success() {
     );
     #[cfg(unix)]
     in_order(&output, &["      Retry: `arc run -n arm -C . --shell "]);
+    let mut command = bench.command(&["run", "--all", "--", "cat"]);
+    let input = common::put(&bench.near, "input", "text\n");
+    command.stdin(std::fs::File::open(input).unwrap());
+    in_order(
+        &common::finish(command).failed(125),
+        &[
+            "[box] #2",
+            "\ntext\n",
+            "[mac] #2",
+            "\ntext\n",
+            "`arc run -n arm -- cat`, with the same input\n",
+        ],
+    );
     let json = run(&bench, &[&["--json"], &call[..]].concat())
         .failed(125)
         .json();

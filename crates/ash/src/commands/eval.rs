@@ -9,6 +9,7 @@ use ash::config::{self, Config, Overrides};
 use ash::eval::kept::{self, Call, How, Kept};
 use ash::eval::{self, Command, End, Script};
 use ash::fold::{cut, plural};
+use ash::input;
 use ash::model::{Envelope, Error, ErrorCode};
 use ash::session::Session;
 use ash::targets;
@@ -228,6 +229,18 @@ fn plan(mut args: EvalArgs, context: &Context, session: &Session) -> Result<Plan
     if is_file {
         args.file = args.code.take().map(PathBuf::from);
     }
+    let is_again = args.resume || args.fresh || args.patch || !args.fix.is_empty();
+    let reads_input = args.patch || args.code.as_deref().is_some_and(|code| code == "-");
+    let has_script = is_again || args.code.is_some() || args.file.is_some();
+    if !has_script && input::can_be_script() {
+        args.code = Some("-".into());
+    } else if has_script && !reads_input && input::is_left_over() {
+        return Err(Error::usage(
+            "nothing reads the input of this call, since it has its script already\nto give a \
+                 text to a command: ash.run(['python3', '-'], { input: TEXT })\nto run it without \
+                 the input, add: < /dev/null",
+        ));
+    }
     let aims = args.target.aims();
     let has_aim = !aims.is_empty();
     let place = || -> Result<_, Error> {
@@ -235,7 +248,6 @@ fn plan(mut args: EvalArgs, context: &Context, session: &Session) -> Result<Plan
         Ok(place.into_iter().next().expect("there is one"))
     };
     let timeout_ms = args.timeout.map(|limit| limit.as_millis() as u64);
-    let is_again = args.resume || args.fresh || args.patch || !args.fix.is_empty();
     let edits = args.edit.into_iter().map(Text::from);
     if !is_again || args.file.is_some() {
         let calls = match (args.resume, &args.file) {

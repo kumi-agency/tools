@@ -121,6 +121,37 @@ pub fn takes_input(script: &Script) -> bool {
     is(first, "aed") && first.argv.iter().any(reads) && !first.redirects.iter().any(is_from_file)
 }
 
+pub fn asks_for_input(script: &Script) -> bool {
+    let outline = of_shell(script).and_then(outline);
+    let steps = outline.as_ref().unwrap_or(script).steps.iter();
+    let mut first = steps.filter_map(|step| step.commands.first());
+    takes_input(script) || first.any(reads_input)
+}
+
+fn reads_input(command: &Simple) -> bool {
+    const ALWAYS: [&str; 3] = ["patch", "tee", "xargs"];
+    const ALONE: [&str; 13] = [
+        "bash", "cat", "dash", "fish", "mysql", "node", "perl", "php", "psql", "python", "python3",
+        "ruby", "sh",
+    ];
+    const NAMES: [&str; 3] = ["-", "/dev/stdin", "/dev/fd/0"];
+    let is_file = |redirect: &Redirect| {
+        let Redirect::Read(path) = redirect else {
+            return false;
+        };
+        !NAMES.contains(&&*path.shown())
+    };
+    let Some((program, args)) = command.argv.split_first() else {
+        return false;
+    };
+    let is_one_of = |names: &[&str]| names.iter().any(|name| is_program(program, name));
+    let is_input = |arg: &Text| NAMES.contains(&&*arg.shown());
+    !command.redirects.iter().any(is_file)
+        && (args.iter().any(is_input)
+            || is_one_of(&ALWAYS)
+            || (args.is_empty() && is_one_of(&ALONE)))
+}
+
 fn of_shell(script: &Script) -> Option<&Text> {
     match &script.steps[..] {
         [step] => step.commands.first().and_then(|only| only.shell.as_ref()),
@@ -190,6 +221,39 @@ mod tests {
         ] {
             assert!(!is_all_theirs(&Script::parse(line).unwrap()), "{line}");
         }
+    }
+
+    #[test]
+    fn what_asks_for_an_input() {
+        let asks = |line: &str| asks_for_input(&Script::parse(line).unwrap());
+        for line in [
+            "python3 -",
+            "/usr/bin/python3",
+            "python3 - a b",
+            "cargo build && sh",
+            "kubectl apply -f -",
+            "cat | wc -l",
+            "tee f",
+            "wc -l /dev/stdin",
+            "aed apply a.rs",
+            "python3 < /dev/stdin",
+        ] {
+            assert!(asks(line), "{line}");
+        }
+        for line in [
+            "cargo test",
+            "python3 a.py",
+            "python3 - < a.py",
+            "git log | python3 -",
+            "cat a",
+            "sh -c x",
+            "aed undo",
+        ] {
+            assert!(!asks(line), "{line}");
+        }
+        let shell = |text: &str| asks_for_input(&Script::from_shell(&text.into()));
+        assert!(!shell("for i in 1 2; do echo $i; done"));
+        assert_eq!(shell("cd a && python3 -"), cfg!(unix));
     }
 
     fn rest(script: &Script) -> String {

@@ -14,6 +14,11 @@ arc run -n linux --script ./fix.sh -- first second               # a script of t
   nothing runs. A pipeline fails if any part of it does.
 - `--shell` runs `sh -c` on the node, or `cmd /C` on Windows.
 
+## Input
+
+A heredoc, `|` or `<` goes along, to every node: `arc run -n linux -- python3 - < a.py`. It has at
+most 8 MB. In a loop, a command gets the input of the loop only if it asks for one, as `cat` does.
+
 ## Scripts
 
 `--script FILE` sends a script of this machine along, so there is no need to push or to quote it.

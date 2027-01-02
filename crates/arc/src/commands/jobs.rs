@@ -12,8 +12,9 @@ use arc::model::{Envelope, Error, ErrorCode, exit, printable};
 use arc::names::{JobName, LogName};
 use arc::proto::{Frame, Lost};
 use arc::request::{self, Answer, Form, Job, Ready, Reply, Request};
-use arc::script::MAX_SIZE;
+use arc::script::{Content, MAX_SIZE};
 use ash::cmdline::Script;
+use ash::input::{Input, WITHOUT};
 use ash::text::{Text, command_line};
 use serde_json::{Value, json};
 
@@ -32,26 +33,34 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const DEFAULT_WAIT: Duration = Duration::from_secs(110);
 pub const DEFAULT_GRACE: Duration = Duration::from_secs(5);
 const DEFAULT_READY_WAIT: Duration = Duration::from_secs(30);
+const MAX_INPUT: u64 = 8 << 20;
 const PROBE: Duration = Duration::from_secs(5);
 
 pub fn run(context: &Context, args: RunArgs, has_dashes: bool) -> Result<Response, Error> {
     let choice = choice(&args.nodes, &args.command, &context.rest_of_run)?;
+    let (env_files, dir) = (env_files(&args.place)?, args.place.dir.clone());
+    let script = args.place.script.as_deref();
+    let is_script_given = script.is_some_and(|path| path == Path::new("-"));
+    let form = form(
+        context,
+        args.command,
+        args.place,
+        has_dashes,
+        "arc run -n NODE",
+    )?;
+    let nodes = Nodes::load()?.choose(&choice)?;
+    let input = input_of(&form)?;
     let job = NewJob {
         name: None,
-        env_files: env_files(&args.place)?,
+        env_files,
         ready: None,
-        dir: args.place.dir.clone(),
-        form: form(
-            context,
-            args.command,
-            args.place,
-            has_dashes,
-            "arc run -n NODE",
-        )?,
+        dir,
+        input: content_of_input(input)?,
+        form,
         time_limit: Some(args.timeout.unwrap_or(DEFAULT_TIMEOUT)).filter(|limit| !limit.is_zero()),
     };
     let on = On {
-        nodes: Nodes::load()?.choose(&choice)?,
+        nodes,
         at_once: args
             .nodes
             .at_once
@@ -60,7 +69,9 @@ pub fn run(context: &Context, args: RunArgs, has_dashes: bool) -> Result<Respons
         wait: args.detach_after.unwrap_or(DEFAULT_DETACH_AFTER),
     };
     let max_total = max_total(&args.total);
+    let needs_input = is_script_given || job.input.is_some();
     let all = launch(context, on, job, Some(max_total))?;
+    note_late(context, input);
     let report = Report {
         context,
         command: "run",
@@ -69,6 +80,7 @@ pub fn run(context: &Context, args: RunArgs, has_dashes: bool) -> Result<Respons
         max_total,
         skips_offline: args.nodes.skip_offline,
         shows_command: false,
+        needs_input,
         again: &|nodes| {
             let nodes = nodes.iter().flat_map(|node| ["-n", node]);
             let words = ["arc", "run"].into_iter().chain(nodes).map(str::to_owned);
@@ -127,6 +139,7 @@ struct NewJob {
     name: Option<String>,
     dir: Option<OsString>,
     form: Form,
+    input: Option<Content>,
     env_files: Vec<String>,
     ready: Option<Ready>,
     time_limit: Option<Duration>,
@@ -186,6 +199,48 @@ fn form(
     }
 }
 
+fn input_of(form: &Form) -> Result<Input, Error> {
+    let script = match form {
+        Form::Program(words) => Script::from_argv(words),
+        Form::Line(line) => Script::parse(line).ok(),
+        Form::Shell(text) => Some(Script::from_shell(&Text(text.into()))),
+        Form::Script(_) => None,
+    };
+    match Input::of_call(script.as_ref(), true) {
+        Input::Unclear => Err(Error::usage(format!(
+            "the command reads an input, but the one that is there belongs to a program around this \
+             call, or is what its shell reads commands from\nput a heredoc, '<' or '|' at this very \
+             call\n{WITHOUT}"
+        ))),
+        input => Ok(input),
+    }
+}
+
+fn content_of_input(input: Input) -> Result<Option<Content>, Error> {
+    if !input.is_given() {
+        return Ok(None);
+    }
+    let mut content = Vec::new();
+    let mut given = io::stdin().lock().take(MAX_INPUT + 1);
+    let read = given.read_to_end(&mut content);
+    read.map_err(|error| Error::io(format!("cannot read the input of arc: {error}")))?;
+    if content.len() as u64 > MAX_INPUT {
+        return Err(Error::usage(
+            "the input is larger than 8 MB\ncopy it to the node with arc push, and read it there, \
+             as in: arc run -n NODE 'CMD < FILE'",
+        ));
+    }
+    Ok((!content.is_empty()).then(|| content.into()))
+}
+
+fn note_late(context: &Context, input: Input) {
+    if input == Input::LeftOut {
+        context.note("the input of what is around this call, such as a loop, was left alone");
+    } else if input.came_late() {
+        context.note("an input came only after the start, and the command did not get it");
+    }
+}
+
 fn read_script(path: &Path, args: Vec<Text>) -> Result<arc::script::Script, Error> {
     let is_input = path == Path::new("-");
     let read = match is_input {
@@ -226,6 +281,7 @@ fn launch(
             name: job.name.clone(),
             dir: dir.clone(),
             form: job.form.clone(),
+            input: job.input.clone(),
             env: node.env.clone(),
             env_files: job.env_files.clone(),
             ready: job.ready.clone(),
@@ -297,15 +353,20 @@ pub fn start(context: &Context, args: StartArgs, has_dashes: bool) -> Result<Res
         fails_fast: false,
         wait,
     };
+    let (env_files, dir) = (env_files(&args.place)?, args.place.dir.clone());
+    let form = form(context, args.command, args.place, has_dashes, &call)?;
+    let input = input_of(&form)?;
     let job = NewJob {
         name: Some(name),
-        env_files: env_files(&args.place)?,
+        env_files,
         ready,
-        dir: args.place.dir.clone(),
-        form: form(context, args.command, args.place, has_dashes, &call)?,
+        dir,
+        input: content_of_input(input)?,
+        form,
         time_limit: args.timeout.filter(|limit| !limit.is_zero()),
     };
     let all = launch(context, on, job, None)?;
+    note_late(context, input);
     let report = Report {
         context,
         command: "start",
@@ -314,6 +375,7 @@ pub fn start(context: &Context, args: StartArgs, has_dashes: bool) -> Result<Res
         max_total: usize::MAX,
         skips_offline: false,
         shows_command: false,
+        needs_input: false,
         again: &|_| Vec::new(),
     };
     report.print(all)
@@ -388,6 +450,7 @@ pub fn wait(context: &Context, args: WaitArgs) -> Result<Response, Error> {
         max_total,
         skips_offline: false,
         shows_command: true,
+        needs_input: false,
         again: &|jobs| {
             let words = context.words().into_iter().chain(["wait".to_owned()]);
             words

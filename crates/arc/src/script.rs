@@ -53,7 +53,7 @@ impl From<Vec<u8>> for Content {
 }
 
 impl Content {
-    fn as_bytes(&self) -> &[u8] {
+    pub fn as_bytes(&self) -> &[u8] {
         match self {
             Self::Text(text) => text.as_bytes(),
             Self::Bytes(bytes) => bytes,

@@ -602,7 +602,9 @@ impl Host {
                     continue;
                 }
             }
-            let input = input.map(|text| self.session.input(&text)).transpose();
+            let input = input
+                .map(|text| self.session.input(text.as_bytes()))
+                .transpose();
             let started = input.and_then(|input| {
                 let takes = Takes {
                     input,
@@ -714,7 +716,7 @@ impl Host {
         let input = options
             .input
             .as_deref()
-            .map(|text| self.session.input(text));
+            .map(|text| self.session.input(text.as_bytes()));
         let new = NewJob {
             place: self.place(
                 args,

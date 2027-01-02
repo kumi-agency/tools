@@ -34,6 +34,7 @@ pub mod fold;
 #[doc(hidden)]
 pub mod http;
 #[doc(hidden)]
+pub mod input;
 pub mod jobs;
 #[doc(hidden)]
 pub mod model;

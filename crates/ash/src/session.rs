@@ -557,10 +557,10 @@ impl Session {
         self.folder.join("runs").join(format!("{run}.json"))
     }
 
-    pub fn input(&self, text: &str) -> Result<Input, Error> {
+    pub fn input(&self, content: &[u8]) -> Result<Input, Error> {
         let _lock = self.lock()?;
         let path = self.folder.join(format!("input-{}", std::process::id()));
-        let file = process::unnamed_file(&path, text.as_bytes());
+        let file = process::unnamed_file(&path, content);
         file.map(Input::from).map_err(|error| self.failed(&error))
     }
 

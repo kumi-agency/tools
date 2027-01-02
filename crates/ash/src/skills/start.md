@@ -16,8 +16,9 @@ listening on 38471
 ```
 
 The name comes first, and then the command in the same three forms as for `ash run`. The job
-has no time limit and no input. It ends with `ash stop`, with `ash end`, or with the session,
-which ends by itself after 12 hours without any `ash` command.
+has no time limit. It ends with `ash stop`, with `ash end`, or with the session, which ends by itself
+after 12 hours without any `ash` command. It gets a heredoc or a pipe as `ash run` does, but `ash
+restart` cannot start it anew then, since an input is not kept.
 
 ## When it is ready
 

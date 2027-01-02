@@ -69,7 +69,7 @@ return all.filter(r => r.code || r.stdout).map(r => [r.slot, r.code, r.stdout]);
   log RUN:LINE`.
 - `reasons` has why tests of Gradle or Maven failed, as `{ test, logLine, text }`.
 - Values from files with variables reach the script, but are `***` in what it returns or prints.
-- `input` is text that the command reads. It is not kept with the run, but the script is, with what stands in it.
+- `input` is text that the command reads. There is no other: a heredoc after `ash eval` is the script. It is not kept with the run, but the script is, with what stands in it.
 - With `detachAfterMs`, a command that takes longer goes on in the background: `status` is
   `'detached'` and `jobId` its name.
 

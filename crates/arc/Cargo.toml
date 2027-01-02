@@ -1,6 +1,6 @@
 [package]
 name = "arc"
-version = "0.5.0"
+version = "0.5.1"
 edition.workspace = true
 description = "Run commands and move files on other machines through ssh, for AI agents"
 repository.workspace = true

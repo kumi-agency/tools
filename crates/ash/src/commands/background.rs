@@ -1,6 +1,7 @@
 use std::io;
 
 use ash::background::{self, Beginning, NewJob, Ready, Started, Stopped};
+use ash::client;
 use ash::config::variable;
 use ash::config::{self, Config, DEFAULT_READY_WAIT, DEFAULT_WAIT, Overrides};
 use ash::fold::plural;
@@ -18,7 +19,7 @@ use ash::text::{Text, ash};
 use serde::Serialize;
 
 use super::run::{script, show};
-use super::{Context, Response};
+use super::{Context, Response, input};
 use crate::cli::{RestartArgs, StartArgs, StopArgs, WaitArgs};
 use crate::hints;
 
@@ -71,14 +72,17 @@ pub fn start(
     let place = targets::resolve(&aims, &session.state()?, &context.current)?;
     let mut place = place.into_iter().next().expect("there is one");
     place.own_env.files = args.env.paths(&context.current);
+    let input = input::choose(false, &script, 1)?;
+    let own_input = input.is_given().then(client::own_input).transpose();
     let job = NewJob {
         name,
         place,
         script,
         ready,
-        input: None,
+        input: own_input.map_err(|error| jobs::no_input(&error))?,
     };
     begin(context, "start", &session, job, &config, |target| {
+        input::add_note(input, target);
         call.add_notes(std::slice::from_mut(target), &words);
     })
 }

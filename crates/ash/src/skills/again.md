@@ -35,7 +35,7 @@ ash again 12 --full        # show the whole output, not only what has changed
   `ash run -- A=1 CMD`, it has it.
 - `ash again srv`: a job of `ash start` starts in the background again, under the same name and with the same
   condition for when it is ready. If it still runs, use `ash restart`.
-- What it has read with `--stdin` is not kept, so give that again.
+- What it has read from a heredoc or a pipe is not kept, so give that again: `ash again 12 < FILE`.
 - After `ash end`, name the run by its number.
 
 ## With names

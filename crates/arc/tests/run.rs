@@ -289,6 +289,46 @@ fn a_script_of_this_machine_runs_there() {
 }
 
 #[test]
+fn an_input_reaches_the_command() {
+    let bench = Bench::new();
+    let given = |args: &[&str], content: &[u8]| {
+        let path = bench.near.join("input");
+        std::fs::write(&path, content).unwrap();
+        let mut command = bench.command(args);
+        command.stdin(std::fs::File::open(path).unwrap());
+        common::finish(command)
+    };
+    let args = ["run", "-n", "box", "--", "cat"];
+    let text = "one 'two' $HOME\n\u{6f22}\n";
+    given(&args, text.as_bytes())
+        .ok()
+        .says(&format!("\n{text}"));
+    given(&["run", "-n", "box", "--", "wc", "-c"], b"\xff\0\xfe")
+        .ok()
+        .says("3");
+    given(&["run", "-n", "box", "true && cat | sort"], b"b\na\n")
+        .ok()
+        .says("\na\nb\n");
+    given(&args, b"").ok().never_says("[arc]");
+    given(&args, &vec![b'x'; (8 << 20) + 1])
+        .failed(125)
+        .says("larger than 8 MB");
+    let script = ["run", "-n", "box", "--script", "-"];
+    given(&script, b"cat; echo end\n").ok().says("\nend\n");
+
+    let wait = ["start", "box:srv", "--wait-pattern", "ready"];
+    let args = [&wait[..], &["--shell", "cat; exec sleep 100"]].concat();
+    given(&args, b"ready\n").ok().says("\nready\n");
+    bench.arc(&["stop", "box:srv"]).ok();
+
+    let (reader, writer) = std::io::pipe().unwrap();
+    let mut command = bench.command(&["run", "-n", "box", "--", "cat"]);
+    command.stdin(reader);
+    common::finish(command).ok().never_says("[arc]");
+    drop(writer);
+}
+
+#[test]
 fn values_from_a_file_are_not_shown() {
     let bench = Bench::new();
     bench.put("work/.env", "TOKEN='geheim-4711-abc'\nWHO=file\n");

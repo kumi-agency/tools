@@ -268,7 +268,7 @@ pub struct HowArgs {
     pub max_total_chars: Option<NonZeroUsize>,
 
     #[arg(
-        help = "Let the command read the standard input of ash, in one directory only and without the background"
+        help = "Pass on the standard input whatever it is, in one directory only and without the background. A heredoc or a pipe for this call needs no option"
     )]
     #[arg(long)]
     pub stdin: bool,

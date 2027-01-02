@@ -26,6 +26,24 @@ Everything else is refused, and nothing runs: `$VAR`, `$(...)`, `*`, `?`, `~`, `
 `!`, `#`, heredocs, `if`, `for`, `cd`, `export` and the like. The message has the command to use
 instead.
 
+## Input
+
+```text
+ash @api -- python3 - <<'EOF'
+print(1)
+EOF
+ash run -C api -C web 'python3 - < /tmp/check.py'    # one file for several directories
+```
+
+- A heredoc, `|` or `<` reaches the command as it would without `ash`, also once it has gone to the background.
+- Only one directory can have it. With several, nothing runs, and the exit code is 125.
+- A terminal is no input, and neither is a pipe in which nothing comes within a quarter of a second, unless a shell has
+  made it for this very call: programs that start `ash` often leave one open.
+- In a loop, a function or `{ }` with an input of its own, a command gets it if it asks for one, such as `python3 -` or
+  `cat`. Any other leaves it alone, so that `while read` keeps its list, and a line says so.
+- `--stdin` passes on whatever is there, and waits for it. Then the command does not go to the background.
+- `< /dev/null` gives it nothing.
+
 ## Several directories
 
 ```sh

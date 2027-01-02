@@ -723,7 +723,7 @@ fn input_has_to_be_given_again() {
     assert!(common::finish(command, "one\n").out.contains("ONE\n"));
     let output = workspace.run(&["again", "1"]);
     assert!(
-        output.exit == 125 && output.error.contains("--stdin"),
+        output.exit == 125 && output.error.contains("ash again 1 < FILE"),
         "{output:?}"
     );
     let command = workspace.command(&["again", "1", "--stdin"]);
