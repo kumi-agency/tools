@@ -112,7 +112,7 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     needs: mac-build
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 35
     concurrency:
       group: aui-${{ github.event_name }}-${{ matrix.os }}
       cancel-in-progress: false
@@ -140,6 +140,7 @@ jobs:
           npm install -g agent-desktop@1.4.1
           crates/aui/scripts/try.sh try/aui-*/aui desktop
       - if: ${{ !cancelled() }}
+        timeout-minutes: 18
         run: |
           brew install lycorp-jp/tap/sim-use
           crates/aui/scripts/try.sh try/aui-*/aui simulator

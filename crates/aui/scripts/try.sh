@@ -47,7 +47,7 @@ simulator() {
   sleep 10
   sim-use --version
   call use "ios:$device"; is "use a simulator" 0
-  for _ in 1 2 3 4 5 6; do
+  for _ in 1 2 3; do
     call view
     [ "$code" != 0 ] || break
     sleep 10
