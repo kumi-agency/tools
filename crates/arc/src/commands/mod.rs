@@ -4,6 +4,7 @@ pub mod jobs;
 pub mod node;
 pub mod report;
 pub mod several;
+pub mod unpushed;
 
 use std::io::{self, Write};
 use std::num::NonZeroUsize;
@@ -14,7 +15,10 @@ use arc::bound;
 use arc::caller::caller;
 use arc::client::{Connection, How, Peer, connect};
 use arc::config::{Node, Nodes};
+use arc::files::{cannot_use, canonical};
 use arc::model::{Envelope, Error, ErrorCode, exit};
+use arc::names::{name_of, own_place};
+use arc::pushed::Here;
 use arc::request;
 use serde::Serialize;
 
@@ -26,7 +30,45 @@ pub struct Context {
     pub rest_of_run: Vec<String>,
 }
 
+#[derive(Debug, Default)]
+pub struct Place {
+    pub path: String,
+    pub name: Option<String>,
+    pub named: Option<PathBuf>,
+}
+
 impl Context {
+    pub fn here(&self) -> Result<Here, Error> {
+        let session = caller(self.session.as_deref(), &self.current)?.session;
+        Here::new(&self.current, session)
+    }
+
+    pub fn place(&self, given: &str) -> Result<Place, Error> {
+        let Some((first, rest)) = name_of(given) else {
+            return Ok(Place {
+                path: given.to_owned(),
+                ..Place::default()
+            });
+        };
+        let dir = match bound::name_in(first) {
+            None => self.here()?.top,
+            Some(name) => {
+                let literal = format!("./{given}");
+                let found = bound::directory_of(name, &literal, self.session.as_deref())?;
+                if let Some(note) = &found.note {
+                    self.note(note);
+                }
+                canonical(&found.path).map_err(|error| cannot_use(&found.path, &error))?
+            }
+        };
+        let client = caller(self.session.as_deref(), &self.current)?.client;
+        Ok(Place {
+            path: own_place(&dir, &client) + rest,
+            name: Some(first.to_owned()),
+            named: Some(dir),
+        })
+    }
+
     pub fn words(&self) -> Vec<String> {
         let session = self.session.iter();
         let session = session.flat_map(|id| ["--session".to_owned(), id.clone()]);
@@ -53,6 +95,7 @@ impl Context {
             words: self.words(),
             is_json: self.is_json,
             max_chars: self.max_chars.map(NonZeroUsize::get),
+            names: Vec::new(),
         })
     }
 

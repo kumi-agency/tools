@@ -139,7 +139,7 @@ fn an_unknown_name_is_never_a_path() {
         .says(": ./@web/src");
     put(&work, "@Lib/x", "x");
     arc(&bench, &["push", "@Lib", "box:other"]).ok();
-    arc(&bench, &["push", "@Lib", "box:@web"]).ok();
+    arc(&bench, &["push", "@Lib", "box:./@web"]).ok();
     assert_eq!(bench.text("@web/x"), "x");
 }
 
@@ -221,6 +221,131 @@ fn another_session_is_never_used_without_a_word() {
         .failed(125)
         .says("in session mine of ash; there is none")
         .says("session here here, which does not have it either; there is @api");
+}
+
+fn places(bench: &Bench) -> Vec<String> {
+    let entries = fs::read_dir(bench.far.join("arc")).into_iter().flatten();
+    let names = entries.map(|entry| entry.unwrap().file_name());
+    let mut names: Vec<String> = names.map(|name| name.into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn each_directory_has_one_of_its_own_on_a_node() {
+    let (bench, web) = bench();
+    let other = bench.near.join("other/web");
+    put(&other, "src/a.rs", "other");
+    let run = ["run", "-n", "box", "-C", "@web", "--", "cat", "src/a.rs"];
+    arc(&bench, &run)
+        .failed(125)
+        .says("no such directory: arc/web-")
+        .says("there: arc push @web box:@web\n");
+    arc(&bench, &["push", "@web", "box:@web"])
+        .ok()
+        .says("/far/arc/web-");
+    assert!(arc(&bench, &run).ok().out.ends_with("\na\n"));
+    say(&bench, None, &[("web", &other)]);
+    arc(&bench, &["push", "@web", "box:@web"]).ok();
+    assert!(arc(&bench, &run).ok().out.ends_with("\nother\n"));
+    let names = places(&bench);
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names.iter().all(|name| name.starts_with("web-")));
+
+    put(&web, "src/a.rs", "newer");
+    say(&bench, None, &[("api", &web), ("web", &other)]);
+    arc(
+        &bench,
+        &["run", "-n", "box", "-C", "@api/src", "--", "true"],
+    )
+    .ok()
+    .says("to send it: arc push @api box:")
+    .says(&format!("/far/arc/{}\n", {
+        let is_it = |name: &&String| bench.text(&format!("arc/{name}/src/a.rs")) == "a";
+        names.iter().find(is_it).unwrap()
+    }));
+    arc(&bench, &["push", "@api", "box:@api"]).ok();
+    arc(&bench, &["push", "@api/src", "box:@api/deep/src"]).ok();
+    assert_eq!(places(&bench), names);
+    put(&web, "src/a.rs", "newest");
+    arc(&bench, &["run", "-n", "box", "-C", "@api", "--", "true"])
+        .ok()
+        .says("to send it: arc push @api box:@api\n");
+    arc(&bench, &["pull", "box:@api/src/a.rs", "got"]).ok();
+    let got = fs::read(bench.near.join("work/got")).unwrap();
+    assert_eq!(got, b"newer");
+
+    arc(&bench, &["push", "@api/src/a.rs", "box:@api/.env/"]).ok();
+    put(&web, "vars", "TOKEN=secret-of-web\n");
+    arc(&bench, &["push", "@api/vars", "box:@api/vars"]).ok();
+    let env = ["run", "-n", "box", "--env-file", "@api/vars", "--shell"];
+    arc(
+        &bench,
+        &[&env[..], &["test $TOKEN = secret-of-web"]].concat(),
+    )
+    .ok();
+}
+
+#[test]
+fn the_workspace_around_has_one_without_a_name() {
+    let (bench, web) = bench();
+    put(&web, ".jj/x", "");
+    let at = |dir: &Path, args: &[&str]| {
+        let mut command = command(&bench, args);
+        command.current_dir(dir);
+        finish(command)
+    };
+    let src = web.join("src");
+    let run = ["run", "-n", "box", "-C", "@", "--", "cat", "src/a.rs"];
+    at(&src, &run).failed(125).says(&format!(
+        "there: arc push {} box:@\n",
+        common::quoted(web.to_str().unwrap())
+    ));
+    at(&web, &["push", ".", "box:@"]).ok();
+    at(&src, &run).ok();
+    at(
+        &web,
+        &["run", "-n", "box", "-C", "@/src", "--", "cat", "a.rs"],
+    )
+    .ok();
+    arc(&bench, &["push", "@web", "box:@web"]).ok();
+    assert_eq!(places(&bench).len(), 1);
+    arc(&bench, &run).failed(125).says("arc/work-");
+    put(&web, "src/a.rs", "newer");
+    at(&web, &run).ok().says("to send it: arc push . box:");
+}
+
+#[test]
+fn a_real_directory_with_such_a_name_is_not_taken_for_it() {
+    let (bench, web) = bench();
+    bench.put("@web/src/a.rs", "real");
+    bench.put("@web/vars", "A=1\n");
+    let calls = [
+        &["push", "@web", "box:@web"][..],
+        &["push", "@web", "box:@web/sub", "--dry-run"],
+        &["pull", "box:@web/src", "@web/got"],
+        &["run", "-n", "box", "-C", "@web", "--", "true"],
+        &["run", "-n", "box", "--env-file", "@web/vars", "--", "true"],
+        &["start", "box:x", "-C", "@web/src", "--", "true"],
+    ];
+    for args in calls {
+        arc(&bench, args)
+            .failed(125)
+            .says("'@web' stands for a directory that arc picks, and there is something called")
+            .says("\nfor the latter: ./@web\n");
+    }
+    assert_eq!(places(&bench), [] as [&str; 0]);
+    let run = ["run", "-n", "box", "-C", "./@web/src", "--", "cat", "a.rs"];
+    arc(&bench, &run).ok().says("real");
+    put(&web, "b.rs", "b");
+    arc(&bench, &["push", "@web/b.rs", "box:./@web/b.rs"]).ok();
+    assert_eq!(bench.text("@web/b.rs"), "b");
+    let run = ["run", "-n", "box", "-C", "@wbe", "--", "true"];
+    arc(&bench, &run)
+        .failed(125)
+        .says("no directory has the name 'wbe'")
+        .says("ash bind wbe DIR")
+        .says(": ./@wbe\n");
 }
 
 #[test]

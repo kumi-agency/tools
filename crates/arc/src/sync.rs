@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::files;
 use crate::model::{Error, ErrorCode};
 use crate::proto::{Lost, Receiver, Sender};
+use crate::request::Origin;
 use crate::tree::{self, Entry, Stamp, What, folded, is_inside, portable, some};
 
 const PIECE: usize = 256 << 10;
@@ -141,7 +142,55 @@ pub fn real_path(path: &Path) -> Result<PathBuf, Error> {
     }
 }
 
+pub fn replaced(
+    dir: &Path,
+    origins: &[Origin],
+    client: &str,
+) -> Result<Option<(Origin, Source)>, Error> {
+    let Ok(dir) = files::canonical(dir) else {
+        return Ok(None);
+    };
+    for root in dir.ancestors().filter(|_| !origins.is_empty()) {
+        let list = list_of(root)?;
+        if !list.exists() {
+            continue;
+        }
+        let is_it = |origin: &&Origin| Path::new(&origin.dir) == root;
+        let Some(origin) = origins.iter().find(is_it) else {
+            return Ok(None);
+        };
+        let found = files::load_known::<Owner>(&list).ok().flatten();
+        let Some(source) = found.and_then(|found| found.source) else {
+            return Ok(None);
+        };
+        if (&*source.client, &source.path) == (client, &origin.path) {
+            return Ok(None);
+        }
+        let written = files::load::<Written>(&list).ok().flatten();
+        let is_same = written.is_none_or(|written| written.state() == origin.state);
+        return Ok((!is_same).then(|| (origin.clone(), source)));
+    }
+    Ok(None)
+}
+
+#[derive(Deserialize)]
+struct Owner {
+    source: Option<Source>,
+}
+
+impl Written {
+    fn state(&self) -> String {
+        let files: Vec<&Entry> = self.files.iter().map(|mine| &mine.entry).collect();
+        let all = serde_json::to_vec(&(files, &self.pending)).unwrap_or_default();
+        blake3::hash(&all).to_hex()[..32].to_owned()
+    }
+}
+
 impl Destination {
+    pub fn state(&self) -> String {
+        self.written.state()
+    }
+
     pub fn open(root: PathBuf) -> Result<Self, Error> {
         if root.exists() && !root.is_dir() {
             return Err(files::missing_directory(&root, &tree::shown(&root)));

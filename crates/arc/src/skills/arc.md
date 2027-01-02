@@ -3,9 +3,9 @@
 Runs commands and moves files on other machines through `ssh`. A machine with a name is a node.
 
 ```sh
-arc push . linux:api                       # send what has changed
-arc push @web linux:web                    # the same for a directory with a name of ash bind
-arc run -n linux -C api -- cargo test      # run a command there
+arc push . linux:@ && arc run -n linux -C @ -- cargo test    # send what has changed, and run a command there
+arc push @web linux:@web                   # the same for a directory with a name of ash bind
+arc push . linux:api                       # into a directory with a name that you choose
 arc run -n linux --script ./fix.sh         # run a script of this machine there
 arc run -n linux -n gpu -- cargo test      # on two nodes at once, or on every one with --all
 arc pull linux:api/out ./out               # get a file or a directory
@@ -27,7 +27,8 @@ arc node doctor linux                      # what is wrong with it
   start it again. 125 is `arc` itself, or a node that does not answer.
 - Leave out `| tail` and `2>&1`: behind a pipe, a failed test counts as passed. The whole log stays on the node,
   for `arc log` if you need more.
-- Push each worktree into a directory of its own.
+- `linux:@` and `-C @` are a directory there that only this worktree has, so nobody else's push replaces it. Push
+  again after each change here: a run takes the files that are there, and names those that you have changed since.
 
 `arc skills COMMAND` prints everything about one command. `arc skills rules` has what holds for all: several nodes,
 paths, secrets, other agents, exit codes, JSON, options, and work with the other tools.

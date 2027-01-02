@@ -24,8 +24,7 @@ pub fn local(given: &Path, session: Option<&str>) -> Result<Local, Error> {
         Some(Component::Normal(first)) => first.to_str(),
         _ => None,
     };
-    let name = first.and_then(|first| first.strip_prefix('@'));
-    let Some(name) = name.filter(|name| is_name(name) && *name != ALL) else {
+    let Some(name) = first.and_then(name_in) else {
         return Ok(Local {
             path: given.to_owned(),
             note: None,
@@ -34,13 +33,7 @@ pub fn local(given: &Path, session: Option<&str>) -> Result<Local, Error> {
     let first = format!("@{name}");
     let is_here = Path::new(&first).symlink_metadata().is_ok();
     let literal = format!("./{}", given.display());
-    let (dir, note) = directory(name, session).map_err(|error| match error.code {
-        ErrorCode::NotFound => {
-            let message = format!("{error}\nif '{first}' is no name but a path: {literal}");
-            Error::new(error.code, message)
-        }
-        _ => error,
-    })?;
+    let Local { path: dir, note } = find(name, &literal, session)?;
     if is_here {
         return Err(Error::usage(format!(
             "'{first}' is the name of {}, and there is something called that here, too\nfor the \
@@ -48,10 +41,7 @@ pub fn local(given: &Path, session: Option<&str>) -> Result<Local, Error> {
             dir.display()
         )));
     }
-    if !dir.is_absolute() || !dir.is_dir() {
-        let message = format!("'{first}' is the name of {}, which is gone", dir.display());
-        return Err(Error::new(ErrorCode::Directory, message));
-    }
+    check_there(name, &dir)?;
     let mut path = dir;
     path.extend(parts);
     let last = given.as_os_str().as_encoded_bytes().last();
@@ -59,6 +49,36 @@ pub fn local(given: &Path, session: Option<&str>) -> Result<Local, Error> {
         path.push("");
     }
     Ok(Local { path, note })
+}
+
+pub fn name_in(part: &str) -> Option<&str> {
+    let name = part.strip_prefix('@')?;
+    (is_name(name) && name != ALL).then_some(name)
+}
+
+pub fn directory_of(name: &str, literal: &str, session: Option<&str>) -> Result<Local, Error> {
+    let found = find(name, literal, session)?;
+    check_there(name, &found.path)?;
+    Ok(found)
+}
+
+fn find(name: &str, literal: &str, session: Option<&str>) -> Result<Local, Error> {
+    match directory(name, session) {
+        Ok((path, note)) => Ok(Local { path, note }),
+        Err(error) if error.code == ErrorCode::NotFound => {
+            let message = format!("{error}\nif '@{name}' is no name but a path: {literal}");
+            Err(Error::new(error.code, message))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn check_there(name: &str, dir: &Path) -> Result<(), Error> {
+    if dir.is_absolute() && dir.is_dir() {
+        return Ok(());
+    }
+    let message = format!("'@{name}' is the name of {}, which is gone", dir.display());
+    Err(Error::new(ErrorCode::Directory, message))
 }
 
 fn directory(name: &str, session: Option<&str>) -> Result<(PathBuf, Option<String>), Error> {

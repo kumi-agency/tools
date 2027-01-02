@@ -13,6 +13,7 @@ pub mod jobs;
 pub mod model;
 pub mod names;
 pub mod proto;
+pub mod pushed;
 pub mod remote_env;
 pub mod request;
 pub mod runner;

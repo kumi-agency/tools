@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::jobs::raw;
 use super::several::look_again;
+use super::unpushed::Unpushed;
 use super::{Context, Response, at};
 
 pub const DEFAULT_MAX_TOTAL: usize = 24_000;
@@ -88,6 +89,10 @@ impl Came {
         }
     }
 
+    pub fn has_run(&self) -> bool {
+        matches!(self, Self::Answer(_) | Self::Cancelled(..) | Self::Lost)
+    }
+
     fn answer(&self) -> Option<&Answer> {
         match self {
             Self::Answer(answer) | Self::Cancelled(answer, _) => Some(answer),
@@ -144,6 +149,7 @@ pub struct Report<'a> {
     pub skips_offline: bool,
     pub shows_command: bool,
     pub needs_input: bool,
+    pub unpushed: Vec<Unpushed>,
     pub again: &'a (dyn Fn(&[&str]) -> Vec<String> + Sync),
 }
 
@@ -168,6 +174,9 @@ impl Report<'_> {
         }
         if self.context.is_json {
             return Ok(self.json(all));
+        }
+        for unpushed in &self.unpushed {
+            self.context.note(&unpushed.text());
         }
         match (self.is_raw, &all[..]) {
             (true, [one]) => self.raw_one(one),
@@ -484,6 +493,10 @@ impl Report<'_> {
             if self.needs_input {
                 data["retry_needs_input"] = json!(true);
             }
+        }
+        if !self.unpushed.is_empty() {
+            let all = self.unpushed.iter().map(Unpushed::json);
+            data["not_pushed"] = all.collect();
         }
         let mut envelope = Envelope::new(self.command, exit == 0, data);
         envelope.truncated = is_truncated;

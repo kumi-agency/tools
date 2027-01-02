@@ -108,7 +108,7 @@ fn every_option_is_listed_and_no_other_is_named() {
         }
         let named = named_options(prose, command);
         let unknown: Vec<_> = named.difference(&options).copied().collect();
-        let others = ["-L", "--env-file", "--env"];
+        let others = ["-C", "-L", "--env-file", "--env"];
         let unknown: Vec<_> = unknown.iter().filter(|it| !others.contains(it)).collect();
         assert!(unknown.is_empty(), "{command}: {unknown:?}");
     }

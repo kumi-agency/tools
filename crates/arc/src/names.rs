@@ -1,5 +1,10 @@
+use std::path::Path;
+
+use crate::bound;
 use crate::config::check_name;
-use crate::request::{Job, Lines};
+use crate::files;
+use crate::model::Error;
+use crate::request::{Context, Job, Lines};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobName {
@@ -111,6 +116,44 @@ impl RemotePath {
     }
 }
 
+const OWN: &str = "arc";
+const MAX_NAME: usize = 40;
+
+pub fn name_of(path: &str) -> Option<(&str, &str)> {
+    let (first, rest) = path.split_at(path.find('/').unwrap_or(path.len()));
+    let is_name = first == "@" || bound::name_in(first).is_some();
+    is_name.then_some((first, rest))
+}
+
+pub fn own_place(dir: &Path, client: &str) -> String {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    let is_allowed = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+    let name = name.chars().take(MAX_NAME);
+    let name: String = name.map(|c| if is_allowed(c) { c } else { '_' }).collect();
+    let mut sum = blake3::Hasher::new();
+    sum.update(client.as_bytes()).update(&[0]);
+    sum.update(dir.as_os_str().as_encoded_bytes());
+    let sum = sum.finalize().to_hex();
+    format!("{OWN}/{name}-{}", &sum[..8])
+}
+
+pub fn check_are_free(context: &Context) -> Result<(), Error> {
+    if context.names.is_empty() {
+        return Ok(());
+    }
+    let home = files::home()?;
+    let workdir = files::expand(context.workdir.as_ref(), &home, &home);
+    let is_there = |name: &&String| workdir.join(name).symlink_metadata().is_ok();
+    match context.names.iter().find(is_there) {
+        None => Ok(()),
+        Some(name) => Err(Error::usage(format!(
+            "'{name}' stands for a directory that arc picks, and there is something called that \
+             in {}, too\nfor the latter: ./{name}\nfor the former: give that one another name",
+            workdir.display()
+        ))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,6 +191,34 @@ mod tests {
         for odd in ["a#12:", "a#12:0-3", "a#12:9-3", "a#12:x", "a:api:-5"] {
             assert!(lines(odd).is_err(), "{odd}");
         }
+    }
+
+    #[test]
+    fn a_path_can_start_with_a_name() {
+        assert_eq!(name_of("@"), Some(("@", "")));
+        assert_eq!(name_of("@/a/b"), Some(("@", "/a/b")));
+        assert_eq!(name_of("@web"), Some(("@web", "")));
+        assert_eq!(name_of("@web/a"), Some(("@web", "/a")));
+        for path in [
+            "", ".", "a/@web", "./@web", "~/@web", "/@", "@Web", "@12", "@all", "@a.b",
+        ] {
+            assert_eq!(name_of(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn each_directory_has_a_place_of_its_own() {
+        let of = |dir: &str, client: &str| own_place(Path::new(dir), client);
+        let first = of("/a/web", "x");
+        assert!(
+            first.starts_with("arc/web-") && first.len() == 16,
+            "{first}"
+        );
+        assert_eq!(first, of("/a/web", "x"));
+        assert_ne!(first, of("/b/web", "x"));
+        assert_ne!(first, of("/a/web", "y"));
+        assert!(of("/a/my wéb", "x").starts_with("arc/my_w_b-"));
+        assert!(of("/", "x").starts_with("arc/-"));
     }
 
     #[test]

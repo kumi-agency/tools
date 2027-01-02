@@ -1,6 +1,7 @@
 # arc push
 
 ```sh
+arc push . linux:@
 arc push . linux:api
 arc push . linux:api --dry-run
 arc push . linux:api --include dist/config.json --exclude 'docs/**'
@@ -14,7 +15,26 @@ arc push ./app.toml linux:api/app.toml
 
 A relative path on the node counts from its workdir. The directory is created if it is missing.
 
-## Names of directories
+## A directory of its own for each workspace
+
+```sh
+arc push . linux:@ && arc run -n linux -C @ -- cargo test
+arc push @web linux:@web && arc run -n linux -C @web -- cargo test
+arc pull linux:@/target/release/app ./app
+```
+
+`@` after `NODE:` or `-C` is a directory there that `arc` picks for the repository or jj workspace around the
+current directory, or for the current directory if there is none. `@web` is the one for the directory here that
+`ash bind` has given this name.
+
+- It is `arc/web-3f2a91c0` in the workdir of the node: the name of the directory here, and a sum of its path and of
+  this machine. So it stays the same for one workspace, with `@` and each of its names, and no other has it. After the
+  workspace has moved, it is a new one.
+- `@/out` and `@web/out` are paths in it. It works for `arc push`, `arc pull`, and `-C` and `--env-file` of
+  `arc run` and `arc start`.
+- If there is a real `@web` in the workdir of the node, `arc` stops with 125. `./@web` is always that one.
+
+## Names of directories here
 
 ```sh
 arc push @web linux:web
@@ -27,7 +47,6 @@ needs `ash` on `PATH`. It works for every path of this machine: also as the targ
 
 - An unknown name is an error, which lists the others. It is never taken for a path. For a directory
   that is really called `@web`, write `./@web`.
-- Only paths of this machine have names. After `NODE:`, `@web` is a path of the node like any other.
 - Names belong to a session of `ash`. If `--session` or `ARC_SESSION` names another one, `arc` looks
   there. It says so if `ash` would find something else here, or stops.
 
@@ -47,6 +66,16 @@ needs `ash` on `PATH`. It works for every path of this machine: also as the targ
 - Only what has another content is sent, compressed. What is the same is not touched, so nothing is
   built again for it. What is written gets the time of the push.
 
+`arc run` and `arc start` from this workspace name files that another push would send or delete:
+
+```text
+[arc] 2 files changed here since the last push to linux: a.rs and b.rs (deleted); to send them: arc push . linux:@
+```
+
+- It counts for the directory of the push and what is in it, not for one around it.
+- A file that has changed again right after three pushes in a row, such as one that a build here writes, is left out.
+- In a repository with very many files, a short command can end before all are looked at. Then there is no such line.
+
 ## What is deleted
 
 A file that you have deleted here is deleted there, if an earlier push has written it. Everything else
@@ -60,14 +89,13 @@ one, such as a second worktree, jj workspace or machine, stops with exit code 12
 anything there, and names where the files came from. Otherwise the next `arc run` of the other agent
 would test your code.
 
-- **Push into a place of your own instead**, such as `linux:api-fix`, and run your commands there:
-  `arc run -n linux -C api-fix -- cargo test`.
+- **Push into `linux:@` instead**, and run your commands there, with `-C @`.
 - Use `--force` only if nobody needs the earlier files: the other directory is gone, was renamed, or is
   yours too. From then on the place is yours, and a push from the other side stops.
 - If the files are the same, nothing is written, and the place stays with the earlier one.
 
-`arc run` does not look at this. It runs what is there, also if somebody has used `--force` since your
-push.
+If somebody has used `--force` since your push, `arc run` and `arc start` from your workspace stop there, too, unless
+the files are the same. `arc skills run` says more.
 
 ## Conflicts
 

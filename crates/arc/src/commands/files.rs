@@ -1,4 +1,4 @@
-use std::path::{Path, is_separator};
+use std::path::{Path, PathBuf, is_separator};
 use std::time::Instant;
 
 use arc::caller::caller;
@@ -6,6 +6,7 @@ use arc::client::{Connection, How};
 use arc::files;
 use arc::model::{Error, ErrorCode, printable, printable_name};
 use arc::proto::Lost;
+use arc::pushed::{self, Push};
 use arc::request::{self, Pushed, Reply, Request, batches};
 use arc::sync::{self, Destination, Source, Summary};
 use arc::tree::{self, Choice, Entry, What};
@@ -23,6 +24,7 @@ pub fn push(context: &Context, mut args: PushArgs) -> Result<Response, Error> {
     let name = &args.to.node;
     let node = find(name)?;
     args.from = context.local(&args.from)?;
+    let place = context.place(&args.to.path)?;
     let given = args.from.display();
     let metadata = args.from.metadata().map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => {
@@ -45,7 +47,7 @@ pub fn push(context: &Context, mut args: PushArgs) -> Result<Response, Error> {
             (folder, entries, notes)
         }
         false => {
-            let (entries, notes) = entries(&from, &args)?;
+            let (entries, notes) = entries(&from, &args.include, &args.exclude)?;
             (from.clone(), entries, notes)
         }
     };
@@ -75,9 +77,14 @@ pub fn push(context: &Context, mut args: PushArgs) -> Result<Response, Error> {
 
     let caller = caller(context.session.as_deref(), &context.current)?;
     let top = tree::workspace(&root).unwrap_or(&root);
+    let here = context.here().ok();
+    let is_whole = here.as_ref().is_some_and(|here| here.top == from);
     let request = Request::Push(request::Push {
-        context: context.request(name, &node)?,
-        dir: args.to.path.clone(),
+        context: request::Context {
+            names: place.name.iter().cloned().collect(),
+            ..context.request(name, &node)?
+        },
+        dir: place.path.clone(),
         file: is_file.then(|| match entries[0].path.as_path().file_name() {
             Some(name) => name.to_string_lossy().into_owned(),
             None => String::new(),
@@ -90,6 +97,7 @@ pub fn push(context: &Context, mut args: PushArgs) -> Result<Response, Error> {
         },
         is_forced: args.force,
         is_dry_run: args.dry_run,
+        own_place: (is_whole && place.name.is_none()).then(|| format!("{name}:@")),
     });
     let transfer = || -> Result<(Pushed, u64), Error> {
         let mut connection = context.connect(name, &node, How::default())?;
@@ -125,6 +133,34 @@ pub fn push(context: &Context, mut args: PushArgs) -> Result<Response, Error> {
         _ => error,
     });
     let (pushed, sent) = transferred.map_err(at(name))?;
+    if let Some(here) = here.filter(|_| !args.dry_run) {
+        let _ = match &pushed.file {
+            Some(file) => pushed::note_file(name, &pushed.dir, file, &from, &entries[0].what),
+            None => {
+                let base = node.workdir();
+                let (home, is_windows) = (&pushed.home, node.platform.is_windows());
+                let base = pushed::whole(base, home, home, is_windows);
+                let push = Push {
+                    ssh: node.ssh.clone(),
+                    dir: pushed.dir.clone(),
+                    to: args.to.path.clone(),
+                    whole: pushed::whole(&place.path, home, &base, is_windows),
+                    home: home.clone(),
+                    from: (&from).into(),
+                    top: top.into(),
+                    session: here.session,
+                    called_in: here.top.into(),
+                    include: args.include.clone(),
+                    exclude: args.exclude.clone(),
+                    state: pushed.state.clone(),
+                    time_ms: pushed::now(),
+                    is_compared: false,
+                    restless: Vec::new(),
+                };
+                pushed::note(name, push, &entries)
+            }
+        };
+    }
     let took = start.elapsed().as_millis() as u64;
     for note in &pushed.notes {
         context.note(&printable(note));
@@ -140,17 +176,24 @@ pub fn push(context: &Context, mut args: PushArgs) -> Result<Response, Error> {
     Ok(context.respond("push", data, text))
 }
 
-fn entries(from: &Path, args: &PushArgs) -> Result<(Vec<Entry>, Vec<String>), Error> {
-    let choice = Choice::new(from, &args.include, &args.exclude)?;
+pub fn entries(
+    from: &Path,
+    include: &[String],
+    exclude: &[String],
+) -> Result<(Vec<Entry>, Vec<String>), Error> {
+    let choice = Choice::new(from, include, exclude)?;
     let (paths, mut notes) = tree::list(from, &choice)?;
-    let sums = files::state()?.join("sums");
-    files::private_folder(&sums)?;
-    let name = blake3::hash(from.as_os_str().as_encoded_bytes()).to_hex();
-    let cache = sums.join(format!("{}.json", &name[..32]));
-    let (entries, more) = tree::scan(from, paths, Some(&cache))?;
+    let (entries, more) = tree::scan(from, paths, Some(&sums_of(from)?))?;
     notes.extend(more);
     tree::check_links(&entries)?;
     Ok((entries, notes))
+}
+
+pub fn sums_of(from: &Path) -> Result<PathBuf, Error> {
+    let sums = files::state()?.join("sums");
+    files::private_folder(&sums)?;
+    let name = blake3::hash(from.as_os_str().as_encoded_bytes()).to_hex();
+    Ok(sums.join(format!("{}.json", &name[..32])))
 }
 
 fn tell(connection: &mut Connection, message: &impl serde::Serialize) -> Result<(), Error> {
@@ -245,9 +288,13 @@ pub fn pull(context: &Context, mut args: PullArgs) -> Result<Response, Error> {
     let name = &args.from.node;
     let node = find(name)?;
     args.to = context.local(&args.to)?;
+    let place = context.place(&args.from.path)?;
     let request = Request::Pull(request::Pull {
-        context: context.request(name, &node)?,
-        path: args.from.path.clone(),
+        context: request::Context {
+            names: place.name.into_iter().collect(),
+            ..context.request(name, &node)?
+        },
+        path: place.path,
     });
     let mut connection = context
         .connect(name, &node, How::default())

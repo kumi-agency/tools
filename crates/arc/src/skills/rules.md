@@ -24,9 +24,10 @@ Windows (x86_64), on both sides.
 - Do not add `| tail` or `2>&1`: behind a pipe, a failed test counts as passed, and `&&` goes on. A long output is
   cut on the node around the lines that look like errors. The whole log stays there, for `arc log` if you need more.
 - Commands have no input, so one that asks a question does not hang.
-- Other agents may use the same node. `arc stop NODE --all` only ends the jobs of your session. Push each
-  worktree into a directory of its own there, such as `api-fix`. `arc push` stops if the files there came
-  from another one.
+- Other agents may use the same node. `arc stop NODE --all` only ends the jobs of your session. `NODE:@` and `-C @`
+  are a directory there that only your worktree or jj workspace has. In one that you have named yourself, `arc push`
+  stops if the files there came from another workspace, and `arc run` if they have replaced yours.
+- **`arc run` takes the files that are there.** If it names files that changed here since the push, push and run again.
 - Do not write secrets into a command, and let none be printed: the node keeps both for 7 days.
   `--env-file` reads them from a file of the node.
 - With `--json`, each command prints `ok`, `data`, `truncated`, `next` (the words of a command that goes

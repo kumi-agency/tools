@@ -25,8 +25,7 @@ most 8 MB. In a loop, a command gets the input of the loop only if it asks for o
 
 - Without a `#!` line, the extension says what runs it: `.sh`, `.bash`, `.zsh`, `.fish`, `.py`, `.js`,
   `.rb`, `.pl` or `.lua`, and on Windows also `.ps1`, `.bat` and `.cmd`. Without both, it is `sh`.
-- `@web/fix.sh` works as in `arc push`.
-- It runs in the directory of `-C`. Other files it needs have to be there.
+- `@web/fix.sh` works as in `arc push`. Other files it needs have to be in the directory of `-C`.
 - It has at most 1 MB, and stays there for 7 days, where only its user can read it.
 
 ## Several nodes
@@ -54,23 +53,24 @@ arc run --all -j 1 --fail-fast --detach-after 10m --script ./fix.sh     # one af
 - `linux`, `macos`, `x86_64` and `aarch64` are tags that nodes have by themselves.
 - If a name or a tag is unknown, nothing runs anywhere.
 - A node that does not answer does not stop the others. `Retry:` has the command for those on which
-  nothing was run. Do not repeat the whole call.
+  nothing was run.
 - The exit code is that of the first failure in the output, or else 125 if nothing was run on some node, or
   else 75 if a job still runs. **It is 0 only if all have succeeded.**
-- With `--skip-offline`, a node that does not answer is only listed. One that refuses the login still
-  counts.
+- With `--skip-offline`, a node that does not answer is only listed. One that refuses the login counts.
 - A job that goes on after `--detach-after` gives its place in `-j` to the next node.
-- `--fail-fast` ends the command on the others after a failure, and starts it nowhere else. It only
-  works until `arc` returns or is interrupted, so nothing is started either after a job that
-  outlasts `--detach-after`. Give enough time.
+- `--fail-fast` ends the command on the others after a failure, and starts it nowhere else. Nothing is started
+  either after a job that outlasts `--detach-after`, so give enough time.
 - `arc push` has one destination, so call it for each node.
 
 ## Where it runs, and with what
 
-- If the directory of `-C` is missing, nothing runs.
-- Variables are those of the login shell of the node, as they were when the node was added. After a
-  change there, such as a new program on `PATH`, call `arc node refresh NODE`. Variables of this machine
-  do not get there.
+- `-C @` is the directory of this workspace, which `arc push . NODE:@` fills, and `-C @web` that of `NODE:@web`. If
+  the directory is missing, nothing runs.
+- It runs what was pushed. If files changed here since then, a line names them and the command that sends them.
+- If a push from elsewhere has replaced yours there, nothing runs, with exit code 125. `--any-source` runs those
+  files.
+- Variables are those of the login shell of the node when it was added, and none of this machine. After a
+  change there, such as of `PATH`, call `arc node refresh NODE`.
 - `--env-file PATH` reads more of them from a file **of the node**, at each start. If the command prints
   one of their values, `***` stands there, except for short and common ones. The log on the node has them.
 - Of two values, that of `KEY=VALUE` before the command counts, then that of `--env-file`, then
@@ -90,11 +90,9 @@ linux#12` prints the result as `arc run` would have done. `--detach-after 60s` w
 
 - `arc` tries for 10 seconds to get it back, and then returns with 75 and the `arc wait` command. The
   job goes on.
-- If the connection is lost before the number of the job is known, the message says `may not have
-  started` and has an `arc wait NODE --request ID` command. That either gets the result, or says with 125
-  that the command was not started. Only then run it again.
-- However often `arc` tries, the command runs once.
-- If the node does not answer from the start, nothing was run, and the exit code is 125.
+- If the number of the job is not known yet, the message says `may not have started` and has an
+  `arc wait NODE --request ID` command. That gets the result, or says with 125 that nothing was
+  started. Only then run it again.
 
 ## Output
 

@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
@@ -21,7 +21,8 @@ use serde_json::{Value, json};
 use super::node::local_home;
 use super::report::{Came, DEFAULT_MAX_CHARS, DEFAULT_MAX_TOTAL, One, Report};
 use super::several::{GLANCE, Order};
-use super::{Context, Response, at, find};
+use super::unpushed::{Unpushed, Watch};
+use super::{Context, Place, Response, at, find};
 use crate::cli::{
     LogArgs, NodesArgs, PlaceArgs, RunArgs, StartArgs, StatusArgs, StopArgs, TotalArgs, WaitArgs,
     parse_job,
@@ -36,25 +37,19 @@ const DEFAULT_READY_WAIT: Duration = Duration::from_secs(30);
 const MAX_INPUT: u64 = 8 << 20;
 const PROBE: Duration = Duration::from_secs(5);
 
-pub fn run(context: &Context, args: RunArgs, has_dashes: bool) -> Result<Response, Error> {
+pub fn run(context: &Context, mut args: RunArgs, has_dashes: bool) -> Result<Response, Error> {
     let choice = choice(&args.nodes, &args.command, &context.rest_of_run)?;
-    let (env_files, dir) = (env_files(&args.place)?, args.place.dir.clone());
+    let there = There::new(context, &args.place)?;
     let script = args.place.script.as_deref();
     let is_script_given = script.is_some_and(|path| path == Path::new("-"));
-    let form = form(
-        context,
-        args.command,
-        args.place,
-        has_dashes,
-        "arc run -n NODE",
-    )?;
+    args.place.script = there.script.clone();
+    let form = form(args.command, args.place, has_dashes, "arc run -n NODE")?;
     let nodes = Nodes::load()?.choose(&choice)?;
     let input = input_of(&form)?;
     let job = NewJob {
         name: None,
-        env_files,
+        there,
         ready: None,
-        dir,
         input: content_of_input(input)?,
         form,
         time_limit: Some(args.timeout.unwrap_or(DEFAULT_TIMEOUT)).filter(|limit| !limit.is_zero()),
@@ -70,7 +65,7 @@ pub fn run(context: &Context, args: RunArgs, has_dashes: bool) -> Result<Respons
     };
     let max_total = max_total(&args.total);
     let needs_input = is_script_given || job.input.is_some();
-    let all = launch(context, on, job, Some(max_total))?;
+    let (all, unpushed) = launch(context, on, job, Some(max_total))?;
     note_late(context, input);
     let report = Report {
         context,
@@ -81,6 +76,7 @@ pub fn run(context: &Context, args: RunArgs, has_dashes: bool) -> Result<Respons
         skips_offline: args.nodes.skip_offline,
         shows_command: false,
         needs_input,
+        unpushed,
         again: &|nodes| {
             let nodes = nodes.iter().flat_map(|node| ["-n", node]);
             let words = ["arc", "run"].into_iter().chain(nodes).map(str::to_owned);
@@ -137,10 +133,9 @@ fn which_node(command: &[OsString], words: &[String]) -> Result<Error, Error> {
 
 struct NewJob {
     name: Option<String>,
-    dir: Option<OsString>,
+    there: There,
     form: Form,
     input: Option<Content>,
-    env_files: Vec<String>,
     ready: Option<Ready>,
     time_limit: Option<Duration>,
 }
@@ -152,15 +147,41 @@ struct On {
     wait: Duration,
 }
 
-fn env_files(place: &PlaceArgs) -> Result<Vec<String>, Error> {
-    let text = |path: &OsString| path.to_str().map(str::to_owned);
-    let paths = place.env_files.iter().map(text);
-    let paths: Option<Vec<String>> = paths.collect();
-    paths.ok_or_else(|| Error::usage("a path of --env-file is not valid Unicode"))
+struct There {
+    given: Option<String>,
+    dir: Place,
+    env_files: Vec<String>,
+    names: Vec<String>,
+    script: Option<PathBuf>,
+    is_any_source: bool,
+}
+
+impl There {
+    fn new(context: &Context, args: &PlaceArgs) -> Result<Self, Error> {
+        let given = args.dir.clone().map(OsString::into_string).transpose();
+        let given = given.map_err(|_| Error::usage("the directory is not valid Unicode"))?;
+        let dir = context.place(given.as_deref().unwrap_or_default())?;
+        let mut names: Vec<String> = dir.name.iter().cloned().collect();
+        let mut env_files = Vec::new();
+        for path in &args.env_files {
+            let odd = || Error::usage("a path of --env-file is not valid Unicode");
+            let file = context.place(path.to_str().ok_or_else(odd)?)?;
+            env_files.push(file.path);
+            names.extend(file.name);
+        }
+        let script = args.script.as_ref().map(|path| context.local(path));
+        Ok(Self {
+            given,
+            dir,
+            env_files,
+            names,
+            script: script.transpose()?,
+            is_any_source: args.any_source,
+        })
+    }
 }
 
 fn form(
-    context: &Context,
     command: Vec<OsString>,
     place: PlaceArgs,
     has_dashes: bool,
@@ -175,7 +196,7 @@ fn form(
     }
     let words: Vec<Text> = command.into_iter().map(Text).collect();
     if let Some(path) = place.script {
-        return Ok(Form::Script(read_script(&context.local(&path)?, words)?));
+        return Ok(Form::Script(read_script(&path, words)?));
     }
     if let [line] = &words[..]
         && !has_dashes
@@ -267,26 +288,34 @@ fn launch(
     on: On,
     job: NewJob,
     max_total: Option<usize>,
-) -> Result<Vec<One>, Error> {
-    let dir = job.dir.map(|dir| dir.into_string()).transpose();
-    let dir = dir.map_err(|_| Error::usage("the directory is not valid Unicode"))?;
+) -> Result<(Vec<One>, Vec<Unpushed>), Error> {
+    let there = &job.there;
+    let dir = there.given.as_ref().map(|_| there.dir.path.clone());
+    let watch = match there.is_any_source {
+        true => Watch::default(),
+        false => Watch::start(context, &on.nodes, &there.dir, there.script.as_deref()),
+    };
     let request = |name: &str, node: &Node, id: String| {
         if node.platform.is_windows() && !job.form.is_unicode() {
             let message = "a word of the command is not valid Unicode, which Windows cannot take";
             return Err(Error::usage(message));
         }
         Ok(request::Run {
-            context: limited(context.request(name, node)?, max_total),
+            context: request::Context {
+                names: there.names.clone(),
+                ..limited(context.request(name, node)?, max_total)
+            },
             request: id,
             name: job.name.clone(),
             dir: dir.clone(),
             form: job.form.clone(),
             input: job.input.clone(),
             env: node.env.clone(),
-            env_files: job.env_files.clone(),
+            env_files: there.env_files.clone(),
             ready: job.ready.clone(),
             time_limit_ms: job.time_limit.map(|limit| limit.as_millis() as u64),
             wait_ms: 0,
+            origins: watch.origins.get(name).cloned().unwrap_or_default(),
         })
     };
     let order = Order {
@@ -300,9 +329,11 @@ fn launch(
     for one in &mut all {
         if let Came::Refused(error) = &mut one.came {
             *error = hint_at_home(&one.node, dir.as_deref(), error.clone());
+            hint_at_push(context, &one.node, &there.dir, error);
         }
     }
-    Ok(all)
+    let unpushed = watch.finish(&all);
+    Ok((all, unpushed))
 }
 
 fn limited(context: request::Context, max_total: Option<usize>) -> request::Context {
@@ -329,7 +360,22 @@ fn hint_at_home(name: &str, dir: Option<&str>, error: Error) -> Error {
     }
 }
 
-pub fn start(context: &Context, args: StartArgs, has_dashes: bool) -> Result<Response, Error> {
+fn hint_at_push(context: &Context, node: &str, place: &Place, error: &mut Error) {
+    let (Some(name), Some(dir)) = (&place.name, &place.named) else {
+        return;
+    };
+    if error.code != ErrorCode::Directory {
+        return;
+    }
+    let from = match name == "@" {
+        true => command_line(&[dir]),
+        false => name.clone(),
+    };
+    let push = context.command(&format!("push {from} {node}:{name}"));
+    error.message += &format!("\nto push {} there: {push}", dir.display());
+}
+
+pub fn start(context: &Context, mut args: StartArgs, has_dashes: bool) -> Result<Response, Error> {
     let (node, name) = args.job;
     let call = format!("arc start {node}:{name}");
     let ready = Ready {
@@ -353,19 +399,19 @@ pub fn start(context: &Context, args: StartArgs, has_dashes: bool) -> Result<Res
         fails_fast: false,
         wait,
     };
-    let (env_files, dir) = (env_files(&args.place)?, args.place.dir.clone());
-    let form = form(context, args.command, args.place, has_dashes, &call)?;
+    let there = There::new(context, &args.place)?;
+    args.place.script = there.script.clone();
+    let form = form(args.command, args.place, has_dashes, &call)?;
     let input = input_of(&form)?;
     let job = NewJob {
         name: Some(name),
-        env_files,
+        there,
         ready,
-        dir,
         input: content_of_input(input)?,
         form,
         time_limit: args.timeout.filter(|limit| !limit.is_zero()),
     };
-    let all = launch(context, on, job, None)?;
+    let (all, unpushed) = launch(context, on, job, None)?;
     note_late(context, input);
     let report = Report {
         context,
@@ -376,6 +422,7 @@ pub fn start(context: &Context, args: StartArgs, has_dashes: bool) -> Result<Res
         skips_offline: false,
         shows_command: false,
         needs_input: false,
+        unpushed,
         again: &|_| Vec::new(),
     };
     report.print(all)
@@ -451,6 +498,7 @@ pub fn wait(context: &Context, args: WaitArgs) -> Result<Response, Error> {
         skips_offline: false,
         shows_command: true,
         needs_input: false,
+        unpushed: Vec::new(),
         again: &|jobs| {
             let words = context.words().into_iter().chain(["wait".to_owned()]);
             words

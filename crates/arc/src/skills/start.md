@@ -14,7 +14,8 @@ listening on 3000
 ```
 
 The node and a name come first, and then the command in the same forms as for `arc run`, with the
-same `-C`, `--script` and `--env-file`, and the same input.
+same `-C`, such as `-C @`, `--script` and `--env-file`, and the same input. It names files that you have not pushed,
+and stops if a push from elsewhere has replaced yours, as `arc run` does.
 
 **It has no time limit, and nothing ends it but `arc stop`, its own end or a restart of the machine.**
 So stop what nobody needs any more. After a restart of the machine, it does not start again.

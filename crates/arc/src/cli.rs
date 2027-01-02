@@ -189,7 +189,7 @@ pub struct TotalArgs {
 #[command(about = "Where a command runs, and one of the ways to write it")]
 pub struct PlaceArgs {
     #[arg(
-        help = "Run in this directory of the node. A relative path counts from its workdir. Put one with ~ into quotes [default: the workdir]"
+        help = "Run in this directory of the node, such as api, @ or '~/api'. A relative path counts from its workdir [default: the workdir]"
     )]
     #[arg(short = 'C', value_name = "DIR")]
     pub dir: Option<OsString>,
@@ -199,16 +199,20 @@ pub struct PlaceArgs {
     pub shell: Option<OsString>,
 
     #[arg(
-        help = "Run this script of this machine there, or the one on the standard input with `-`. Its `#!` line says what runs it, and without one its extension. The arguments for it stand after `--`"
+        help = "Run this script of this machine there, or the one on the standard input with `-`. The arguments for it stand after `--`"
     )]
     #[arg(long, value_name = "FILE", conflicts_with = "shell")]
     pub script: Option<PathBuf>,
 
     #[arg(
-        help = "Read variables for the command from this file of the node, can be repeated. Their values are not shown. A relative path counts from the workdir"
+        help = "Read variables for the command from this file of the node, can be repeated. A relative path counts from the workdir"
     )]
     #[arg(long = "env-file", value_name = "PATH")]
     pub env_files: Vec<OsString>,
+
+    #[arg(help = "Run even if a push from elsewhere has replaced yours there")]
+    #[arg(long)]
+    pub any_source: bool,
 }
 
 #[derive(clap::Args)]
@@ -329,7 +333,7 @@ pub struct PushArgs {
     pub from: PathBuf,
 
     #[arg(
-        help = "The node, and the directory or the file there. A relative path counts from the workdir of the node"
+        help = "The node, and the directory or the file there. A relative path counts from the workdir of the node. @NAME is a directory there of its own for the one here that has this name, and @ for the repository or jj workspace you are in"
     )]
     #[arg(value_name = "NODE:PATH", value_parser = RemotePath::parse)]
     pub to: RemotePath,
@@ -360,7 +364,7 @@ pub struct PushArgs {
 #[derive(clap::Args)]
 pub struct PullArgs {
     #[arg(
-        help = "The node, and the file or the directory there. A relative path counts from the workdir of the node"
+        help = "The node, and the file or the directory there. A relative path counts from the workdir of the node, and @NAME, or @ alone, is the directory that `arc push` calls so"
     )]
     #[arg(value_name = "NODE:PATH", value_parser = RemotePath::parse)]
     pub from: RemotePath,

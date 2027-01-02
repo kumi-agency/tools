@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 
 use crate::files;
 use crate::model::{Error, ErrorCode, VERSION, exit};
-use crate::request::{self, Answer, Caller, Context, Form, Job, Lines};
+use crate::names;
+use crate::request::{self, Answer, Caller, Context, Form, Job, Lines, Origin};
+use crate::sync;
 
 const DEFAULT_MAX_CHARS: usize = 8000;
 const RANGE_MAX_CHARS: usize = 30_000;
@@ -175,7 +177,9 @@ impl Jobs {
         if let Some(name) = &wanted.name {
             self.check_name(name)?;
         }
+        names::check_are_free(&self.context)?;
         let dir = self.directory(wanted.dir.as_deref())?;
+        self.check_origin(&dir, &wanted.origins)?;
         let mut command = match &wanted.form {
             Form::Program(words) => {
                 let words: Vec<_> = words.iter().map(|word| word.0.clone()).collect();
@@ -280,6 +284,23 @@ impl Jobs {
             known.run.number
         );
         Err(Error::new(ErrorCode::Running, message))
+    }
+
+    fn check_origin(&self, dir: &Path, origins: &[Origin]) -> Result<(), Error> {
+        let client = &self.context.caller.client;
+        let Some((origin, source)) = sync::replaced(dir, origins, client)? else {
+            return Ok(());
+        };
+        let other = match &origin.own_place {
+            Some(push) => format!("{push}, and run with -C @"),
+            None => "push into another directory, and run there".to_owned(),
+        };
+        let message = format!(
+            "the files in {} are not from your last push any more, but from {} on {}\nto put yours \
+             there again: {} --force\nto keep both: {other}\nto run it all the same: --any-source",
+            origin.dir, source.path, source.host, origin.push,
+        );
+        Err(Error::new(ErrorCode::Conflict, message))
     }
 
     fn directory(&self, given: Option<&str>) -> Result<PathBuf, Error> {

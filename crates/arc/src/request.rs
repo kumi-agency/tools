@@ -38,6 +38,8 @@ pub struct Push {
     pub source: Source,
     pub is_forced: bool,
     pub is_dry_run: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_place: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,6 +56,8 @@ pub struct Context {
     pub words: Vec<String>,
     pub is_json: bool,
     pub max_chars: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +113,17 @@ pub struct Run {
     pub ready: Option<Ready>,
     pub time_limit_ms: Option<u64>,
     pub wait_ms: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub origins: Vec<Origin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origin {
+    pub dir: String,
+    pub path: String,
+    pub state: String,
+    pub push: String,
+    pub own_place: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,6 +220,12 @@ pub struct Pushed {
     pub dir: String,
     pub summary: Summary,
     pub notes: Vec<String>,
+    #[serde(default)]
+    pub home: String,
+    #[serde(default)]
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<Text>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

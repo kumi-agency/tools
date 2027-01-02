@@ -250,6 +250,13 @@ impl Choice {
         })
     }
 
+    fn leave_out(&self, found: &mut BTreeSet<PathBuf>) {
+        found.retain(|path| {
+            !path.components().any(|part| is_history(part.as_os_str()))
+                && !Self::matches(self.exclude.as_ref(), path)
+        });
+    }
+
     fn matches(patterns: Option<&Gitignore>, path: &Path) -> bool {
         patterns.is_some_and(|patterns| {
             patterns
@@ -282,11 +289,15 @@ pub fn list(root: &Path, choice: &Choice) -> Result<(Vec<PathBuf>, Vec<String>),
             }
         }
     }
-    found.retain(|path| {
-        !path.components().any(|part| is_history(part.as_os_str()))
-            && !Choice::matches(choice.exclude.as_ref(), path)
-    });
+    choice.leave_out(&mut found);
     Ok((found.into_iter().collect(), notes))
+}
+
+pub fn list_without_git(root: &Path, choice: &Choice) -> Result<BTreeSet<PathBuf>, Error> {
+    let mut found = BTreeSet::new();
+    list_walked(root, workspace(root), &mut found)?;
+    choice.leave_out(&mut found);
+    Ok(found)
 }
 
 fn is_history(name: &OsStr) -> bool {
@@ -454,6 +465,7 @@ pub fn scan(
         results.map(|result| result.expect("no panic")).collect()
     });
     let (mut entries, mut notes, mut sums) = (Vec::new(), Vec::new(), Vec::new());
+    let mut is_news = false;
     for looked in scanned.into_iter().collect::<Result<Vec<_>, _>>()? {
         for one in looked {
             match one {
@@ -461,6 +473,8 @@ pub fn scan(
                     if let What::File { sum, .. } = &entry.what
                         && !stamp.is_recent()
                     {
+                        let before = known.get(entry.path.as_os_str());
+                        is_news |= before.is_none_or(|(before, _)| *before != stamp);
                         sums.push((entry.path.clone(), stamp, sum.clone()));
                     }
                     entries.push(entry);
@@ -470,7 +484,9 @@ pub fn scan(
             }
         }
     }
-    if let Some(cache) = cache {
+    if let Some(cache) = cache
+        && (is_news || sums.len() != known.len())
+    {
         let _ = files::save(cache, &Sums(sums));
     }
     Ok((entries, notes))
@@ -500,7 +516,7 @@ fn look(
             target: portable(&fs::read_link(&whole).map_err(failed)?),
         }
     } else if metadata.is_file() {
-        let known = known.get(path.as_os_str());
+        let known = known.get(portable(path).as_os_str());
         let known = known.filter(|(known, _)| *known == stamp);
         What::File {
             size: metadata.len(),

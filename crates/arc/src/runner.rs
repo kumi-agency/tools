@@ -12,6 +12,7 @@ use crate::files;
 use crate::installed;
 use crate::jobs::Jobs;
 use crate::model::{Error, ErrorCode};
+use crate::names;
 use crate::proto::{Hello, MARK, PROTOCOL, Receiver, Sender, read_message};
 use crate::remote_env;
 use crate::request::{
@@ -220,6 +221,7 @@ fn sending(result: io::Result<()>) -> Result<(), Error> {
 
 fn push(request: &Push, to: &Sender, from: &mut Receiver) -> Result<Pushed, Error> {
     let mut entries = receive_entries(from)?;
+    names::check_are_free(&request.context)?;
     let home = files::home()?;
     let workdir = files::expand(request.context.workdir.as_ref(), &home, &home);
     let given = files::expand(request.dir.as_ref(), &home, &workdir);
@@ -238,6 +240,7 @@ fn push(request: &Push, to: &Sender, from: &mut Receiver) -> Result<Pushed, Erro
         given = root;
     }
     let mut destination = Destination::open(given)?;
+    let file = request.file.as_ref().map(|_| entries[0].path.clone());
     let gone = match request.file {
         Some(_) => Vec::new(),
         None => {
@@ -292,6 +295,9 @@ fn push(request: &Push, to: &Sender, from: &mut Receiver) -> Result<Pushed, Erro
         dir: destination.root.to_string_lossy().into_owned(),
         summary: plan.summary(),
         notes,
+        home: home.to_string_lossy().into_owned(),
+        state: destination.state(),
+        file,
     })
 }
 
@@ -307,9 +313,12 @@ fn taken(
         Path::new(dir).components().next_back(),
         Some(Component::Normal(_))
     );
-    let other = match has_name && dir != "~" && request.file.is_none() {
-        true => format!(", such as {}:{dir}-2, and run there", request.context.node),
-        false => String::new(),
+    let other = match &request.own_place {
+        Some(own) => format!(", such as {own}, and run there"),
+        None if has_name && dir != "~" && request.file.is_none() => {
+            format!(", such as {}:{dir}-2, and run there", request.context.node)
+        }
+        None => String::new(),
     };
     let changed = match plan.conflict("on the node as well") {
         Some(_) => "\nsome of them were changed on the node as well, which --force does not keep",
@@ -326,6 +335,7 @@ fn taken(
 }
 
 fn pull(request: &Pull, to: &Sender, from: &mut Receiver) -> Result<(), Error> {
+    names::check_are_free(&request.context)?;
     let home = files::home()?;
     let workdir = files::expand(request.context.workdir.as_ref(), &home, &home);
     let path = files::expand(request.path.as_ref(), &home, &workdir);
