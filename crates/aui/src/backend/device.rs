@@ -276,13 +276,18 @@ impl Backend for Device {
     }
 
     fn targets(&self) -> Result<Vec<Target>, Failure> {
-        let data = self.call(Call::new(&["devices", "--no-physical-ios", "--json"]))?;
+        let args: &[&str] = match cfg!(target_os = "macos") {
+            true => &["devices", "--json", "--no-physical-ios"],
+            false => &["devices", "--json"],
+        };
+        let data = self.call(Call::new(args))?;
         let devices = data["devices"].as_array().into_iter().flatten();
         let targets = devices.filter_map(|device| {
             let platform = device["platform"].as_str()?;
             let id = device["deviceId"].as_str().or(device["udid"].as_str())?;
             let is_real_ios = platform == "ios" && device["kind"] == "physical";
-            (!is_real_ios).then(|| Target {
+            let is_ready = ["Booted", "device"].contains(&device["state"].as_str()?);
+            (is_ready && !is_real_ios).then(|| Target {
                 id: format!("{platform}:{id}"),
                 name: device["name"].as_str().unwrap_or("unknown").to_owned(),
                 title: device["runtime"].as_str().unwrap_or_default().to_owned(),

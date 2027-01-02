@@ -5,7 +5,7 @@ source "$(dirname "$0")/lib.sh"
 state=$(mktemp -d)
 export AUI_STATE_DIR=$state/aui ASH_SESSION=try
 cd "$state" || exit 1
-sw_vers
+! command -v sw_vers > /dev/null || sw_vers
 ! command -v agent-desktop > /dev/null || agent-desktop permissions
 
 desktop() {

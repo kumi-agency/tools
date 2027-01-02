@@ -29,7 +29,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     concurrency:
-      group: aui-${{ matrix.target }}
+      group: aui-${{ github.event_name }}-${{ matrix.target }}
       cancel-in-progress: true
     strategy:
       fail-fast: false
@@ -56,6 +56,7 @@ jobs:
 
   desktop:
     name: aui on a desktop of Linux
+    if: github.event_name != 'workflow_dispatch'
     needs: linux
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -73,6 +74,7 @@ jobs:
       - run: XDG_RUNTIME_DIR=$(mktemp -d) xvfb-run -a -s '-screen 0 1280x900x24' dbus-run-session -- crates/aui/scripts/try-linux.sh packages/aui
 
   mac-build:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -107,11 +109,12 @@ jobs:
 
   mac:
     name: aui on ${{ matrix.os }}
+    if: github.event_name != 'workflow_dispatch'
     needs: mac-build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     concurrency:
-      group: aui-${{ matrix.os }}
+      group: aui-${{ github.event_name }}-${{ matrix.os }}
       cancel-in-progress: false
     strategy:
       fail-fast: false
@@ -135,34 +138,43 @@ jobs:
           path: dist/aui-*
       - run: |
           npm install -g agent-desktop@1.4.1
-          crates/aui/scripts/try-mac.sh try/aui-*/aui desktop
+          crates/aui/scripts/try.sh try/aui-*/aui desktop
       - if: ${{ !cancelled() }}
         run: |
           brew install lycorp-jp/tap/sim-use
-          crates/aui/scripts/try-mac.sh try/aui-*/aui simulator
+          crates/aui/scripts/try.sh try/aui-*/aui simulator
 
   android:
     name: aui on an emulator of Android
     if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-15-intel
-    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      IMAGE: system-images;android-34;google_apis;x86_64
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: lycorp-jp/sim-use
+          ref: v0.16.1
+          path: sim-use
+      - run: |
+          sudo chmod 666 /dev/kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          "$tools/sdkmanager" --install platform-tools emulator "$IMAGE" < /dev/null | tail -n 5
+          echo no | "$tools/avdmanager" create avd --name phone --package "$IMAGE" --device pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
       - run: cargo build --locked -p aui
       - run: |
-          tools=$ANDROID_HOME/cmdline-tools/latest/bin
-          image='system-images;android-34;google_apis;x86_64'
-          "$tools/sdkmanager" --install platform-tools emulator "$image" < /dev/null | tail -n 5
-          echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_6
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          brew install lycorp-jp/tap/sim-use
+          swift --version
+          sim-use/scripts/install-linux.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: |
           "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
-          for _ in $(seq 120); do
+          for _ in $(seq 60); do
             sleep 5
             [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" != 1 ] || break
           done
-          adb devices
           tail -n 5 emulator.log
           sleep 20
-          crates/aui/scripts/try-mac.sh target/debug/aui android
+          crates/aui/scripts/try.sh target/debug/aui android
