@@ -70,11 +70,15 @@ simulator() {
   call view --find wifi; has "the text" Wifi
   search=$(number_of '[TextField]')
   [ -n "$search" ] || { call view; search=$(number_of Field\]); }
-  locale | head -n 2
-  printf '日本語' | xcrun simctl pbcopy "$device"; echo "pbcopy: $?, $(xcrun simctl pbpaste "$device")"
-  xcrun simctl spawn "$device" notifyutil -g com.apple.coredevice.pasteboard.active
   call type "$search" --clear '通用 日本語'; is "replace it by Chinese" 0
   call view --find '通用'; has "the Chinese text" '通用 日本語'
+  xcrun simctl terminate "$device" com.apple.Preferences
+  xcrun simctl launch "$device" com.apple.Preferences
+  sleep 5
+  call view --find search
+  search=$(number_of '[TextField]')
+  call type "$search" '通用'; is "Chinese in an empty field" 0
+  call view --find '通用'; has "that text" '通用'
   call handoff 'OK?' --no-dialog; is "handoff of a simulator" 0
   person pass 'fine' < /dev/null
   call wait; is "passed" 0; has "its comment" fine

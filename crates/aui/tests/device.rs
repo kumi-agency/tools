@@ -98,11 +98,12 @@ fn text_is_typed_or_pasted_as_the_device_needs_it() {
         writes,
         [
             "sim-use type --stdin --device AAAA-BBBB --json < green tea",
-            "sim-use paste --stdin --device AAAA-BBBB --json < 绿茶 🍵",
-            "sim-use paste --stdin --device AAAA-BBBB --json < two",
-            "sim-use paste --replace --stdin --device AAAA-BBBB --json < x",
+            "sim-use paste --menu-timeout 8 --stdin --device AAAA-BBBB --json < 绿茶 🍵",
+            "sim-use paste --menu-timeout 8 --stdin --device AAAA-BBBB --json < two",
+            "sim-use paste --replace --menu-timeout 8 --via-menu --target-x 170 --target-y 220 --stdin --device AAAA-BBBB --json < x",
         ]
     );
+    assert_eq!(place.calls_of("sim-use tap").len(), 3);
     place.aui(&["use", "Medium_Phone"]).is(0);
     place.aui(&["view"]).is(0);
     place.aui(&["type", "e5", "绿茶"]).is(0);

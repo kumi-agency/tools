@@ -17,6 +17,7 @@ const PROGRAM: Program = Program {
 };
 const FIRST_READ: Duration = Duration::from_secs(150);
 const KEYBOARD: Duration = Duration::from_millis(600);
+const MENU: &str = "8";
 const KEYS: [(&str, &str); 9] = [
     ("return", "40"),
     ("escape", "41"),
@@ -118,14 +119,30 @@ impl Device {
         self.do_it(target, &args, None)
     }
 
-    fn write(&self, target: &Target, text: &str, clear: bool) -> Result<(), Failure> {
-        let mut args = match (target.kind(), clear) {
-            ("android", false) => vec!["type"],
-            ("android", true) => vec!["android", "type", "--clear"],
-            (_, false) if text.chars().all(|c| (' '..='~').contains(&c)) => vec!["type"],
-            (_, false) => vec!["paste"],
-            (_, true) => vec!["paste", "--replace"],
+    fn write(
+        &self,
+        target: &Target,
+        place: &Place,
+        text: &str,
+        clear: bool,
+    ) -> Result<(), Failure> {
+        let is_ios = target.kind() == "ios";
+        let (x, y) = place.frame.center();
+        let (x, y) = (format!("{x:.0}"), format!("{y:.0}"));
+        let is_plain = text.chars().all(|c| (' '..='~').contains(&c));
+        let mut args = match (is_ios, clear) {
+            (false, false) => vec!["type"],
+            (false, true) => vec!["android", "type", "--clear"],
+            (true, false) if is_plain => vec!["type"],
+            (true, false) => vec!["paste", "--menu-timeout", MENU],
+            (true, true) => vec!["paste", "--replace", "--menu-timeout", MENU, "--via-menu"],
         };
+        if is_ios && clear {
+            args.extend(["--target-x", &x, "--target-y", &y]);
+        } else if !place.is_focused {
+            self.tap(target, place)?;
+            thread::sleep(KEYBOARD);
+        }
         args.push("--stdin");
         self.do_it(target, &args, Some(text))
     }
@@ -319,11 +336,7 @@ impl Backend for Device {
         match (action, place) {
             (Action::Click, Some(place)) => self.tap(target, &place)?,
             (Action::Type { text, clear }, Some(place)) => {
-                if !place.is_focused {
-                    self.tap(target, &place)?;
-                    thread::sleep(KEYBOARD);
-                }
-                self.write(target, text, *clear)
+                self.write(target, &place, text, *clear)
                     .map_err(|failure| match failure.code {
                         Code::Timeout => failure,
                         _ => Failure {
