@@ -225,3 +225,27 @@ fn scrolling_moves_a_control_to_another_region_but_keeps_its_number() {
         .lacks("Buy")
         .has("+ e4 [Button] \"More\"");
 }
+
+#[test]
+fn a_field_without_a_label_keeps_its_number_when_its_text_changes() {
+    let place = Place::new();
+    let with = |text: &str| {
+        let mut field = entry(1, "TextField", text, [0, 0, 100, 40]);
+        field["value"] = json!(text);
+        phone(json!([field]))
+    };
+    place.device("ui", 1, with("Search"));
+    place.device("ui", 2, with("Search"));
+    place.device("ui", 3, with("Wifi"));
+    place.device("tap", 1, json!({}));
+    place.device("type", 1, json!({}));
+    place.aui(&["use", "AAAA-BBBB"]).is(0);
+    place
+        .aui(&["view"])
+        .is(0)
+        .has("e1 [TextField] value=\"Search\"");
+    place
+        .aui(&["type", "e1", "wifi"])
+        .is(0)
+        .has("~ e1 [TextField] value=\"Wifi\"");
+}

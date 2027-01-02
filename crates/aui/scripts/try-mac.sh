@@ -67,9 +67,12 @@ simulator() {
   local search
   search=$(number_of '[TextField]')
   call type "$search" wifi; is "type on a simulator" 0
-  call view --find wifi; has "the text" wifi
+  call view --find wifi; has "the text" Wifi
   search=$(number_of '[TextField]')
   [ -n "$search" ] || { call view; search=$(number_of Field\]); }
+  locale | head -n 2
+  printf '日本語' | xcrun simctl pbcopy "$device"; echo "pbcopy: $?, $(xcrun simctl pbpaste "$device")"
+  xcrun simctl spawn "$device" notifyutil -g com.apple.coredevice.pasteboard.active
   call type "$search" --clear '通用 日本語'; is "replace it by Chinese" 0
   call view --find '通用'; has "the Chinese text" '通用 日本語'
   call handoff 'OK?' --no-dialog; is "handoff of a simulator" 0

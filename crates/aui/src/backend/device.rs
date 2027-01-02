@@ -38,8 +38,12 @@ impl Device {
         Self { program: PROGRAM }
     }
 
-    fn call(&self, call: &Call) -> Result<Value, Failure> {
-        let answer = self.program.ask(call)?;
+    fn call(&self, mut call: Call) -> Result<Value, Failure> {
+        if !has_utf8() {
+            call.environment
+                .push(("LC_ALL", Some("en_US.UTF-8".into())));
+        }
+        let answer = self.program.ask(&call)?;
         let json = answer.json();
         if let (Some(0), Some(mut json)) = (answer.code, json.clone())
             && json["ok"] == true
@@ -72,7 +76,7 @@ impl Device {
         call.input = input;
         call.acts = true;
         call.limit = Duration::from_secs(90);
-        self.call(&call)?;
+        self.call(call)?;
         Ok(())
     }
 
@@ -169,6 +173,16 @@ impl Device {
     }
 }
 
+fn has_utf8() -> bool {
+    let names = ["LC_ALL", "LC_CTYPE", "LANG"];
+    let values = names.into_iter().filter_map(std::env::var_os);
+    let mut values = values.filter(|value| !value.is_empty());
+    values.next().is_some_and(|value| {
+        let value = value.to_string_lossy().to_lowercase();
+        value.contains("utf-8") || value.contains("utf8")
+    })
+}
+
 struct Place {
     frame: Frame,
     is_switch: bool,
@@ -193,7 +207,11 @@ fn screen(data: &Value) -> Option<Screen> {
             text.filter(|text| !text.is_empty())
         };
         let role = text("role").unwrap_or("Element");
-        let label = text("label").or(text("hint")).unwrap_or_default();
+        let is_field = ["Field", "TextArea", "TextView", "EditText"]
+            .iter()
+            .any(|name| role.contains(name));
+        let label = text("label").filter(|label| !is_field || entry["value"] != *label);
+        let label = label.or(text("hint")).unwrap_or_default();
         let states = entry["states"].as_array().into_iter().flatten();
         let states = states.filter_map(Value::as_str);
         let states = states.filter(|state| !state.starts_with("value="));
@@ -258,7 +276,7 @@ impl Backend for Device {
     }
 
     fn targets(&self) -> Result<Vec<Target>, Failure> {
-        let data = self.call(&Call::new(&["devices", "--no-physical-ios", "--json"]))?;
+        let data = self.call(Call::new(&["devices", "--no-physical-ios", "--json"]))?;
         let devices = data["devices"].as_array().into_iter().flatten();
         let targets = devices.filter_map(|device| {
             let platform = device["platform"].as_str()?;
@@ -275,7 +293,7 @@ impl Backend for Device {
 
     fn read(&self, target: &Target) -> Result<Screen, Failure> {
         let args = ["ui", "--json", "--no-raw", "--device", target.own_id()];
-        let data = self.call(&Call {
+        let data = self.call(Call {
             limit: FIRST_READ,
             ..Call::new(&args)
         })?;
@@ -336,7 +354,7 @@ impl Backend for Device {
         let mut call = Call::new(&args);
         call.args
             .extend(["--device", target.own_id()].map(str::to_owned));
-        self.call(&call)?;
+        self.call(call)?;
         Ok(())
     }
 
