@@ -15,6 +15,11 @@ aho add --replace n1 '5 times at most'
   same text is in several places and nothing tells which one was meant.
 - `missing`: the file or the symbol is gone.
 
+A note about a whole file says `the file has changed since`, and is not outdated by that.
+
+After the state, a note can have a doubt, and then it comes first: `an edit of a.py was not written (aed retry ID)`, or
+`code changed since run 12: a.py`. `aho skills rules` tells when.
+
 **`same` and `moved` only say that this text has not changed.** They do not say that the
 conclusion still holds: a function that the code calls may have changed. If it depends on
 more than the text, make a note about that place, too, or look again.

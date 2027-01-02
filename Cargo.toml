@@ -10,6 +10,7 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
+aed = { path = "crates/aed", default-features = false }
 ard = { path = "crates/ard", default-features = false }
 ash = { path = "crates/ash", default-features = false }
 blake3 = "1"

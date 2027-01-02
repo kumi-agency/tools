@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use super::compare::{closest, compare};
 use super::snapshot::{Source, State, Target};
-use super::{Action, Checked, Query, place};
+use super::{Action, Checked, Evidence, Query, place};
 use crate::budget::Budget;
 use crate::config::{Config, Overrides};
 use crate::diff::lines::{self, Hunk};
@@ -36,6 +36,14 @@ pub struct NoteData {
     pub updated_at: String,
     pub expires_at: String,
     pub recorded: Recorded,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_of_file: bool,
+    #[serde(skip_serializing_if = "Evidence::is_empty")]
+    pub evidence: Evidence,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doubt: Option<String>,
+    #[serde(skip)]
+    pub is_outdated: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -48,7 +56,12 @@ pub struct Recorded {
 
 impl From<&Checked> for NoteData {
     fn from(checked: &Checked) -> Self {
-        let Checked { note, root, found } = checked;
+        let Checked {
+            note,
+            root,
+            found,
+            doubt,
+        } = checked;
         let snapshot = &note.snapshot;
         let symbol = snapshot.symbol.as_ref();
         Self {
@@ -73,6 +86,10 @@ impl From<&Checked> for NoteData {
                 end: snapshot.end,
                 has_text: snapshot.original.is_some(),
             },
+            is_of_file: note.is_of_file,
+            evidence: note.evidence.clone().told(),
+            doubt: doubt.clone(),
+            is_outdated: checked.is_outdated(),
         }
     }
 }
@@ -100,7 +117,7 @@ impl Checked {
     fn place(&self) -> OsString {
         let path = place::shown(&self.root, Path::new(&self.note.path));
         let mut place = operand(&path);
-        if let Some(now) = self.found.now {
+        if let Some(now) = self.found.now.filter(|_| !self.note.is_of_file) {
             place.push(format!(":{}", line_range(now.start, now.end)));
         }
         place
@@ -112,6 +129,9 @@ impl Checked {
 
     fn subject(&self) -> String {
         let snapshot = &self.note.snapshot;
+        if self.note.is_of_file {
+            return "the file".to_owned();
+        }
         match (snapshot.target, &snapshot.symbol) {
             (Target::Symbol, Some(symbol)) => format!("{} {}", symbol.kind, symbol.name),
             (_, Some(symbol)) => format!("lines in {} {}", symbol.kind, symbol.name),
@@ -125,12 +145,18 @@ impl Checked {
         match self.found.state {
             State::Same => "same".to_owned(),
             State::Moved => format!("moved from {}", line_range(snapshot.start, snapshot.end)),
+            State::Changed if self.note.is_of_file => "the file has changed since".to_owned(),
             State::Changed => match reason {
                 Some(reason) => format!("changed, so outdated: {reason}"),
                 None => "changed, so outdated".to_owned(),
             },
             State::Missing => format!("missing, so outdated: {}", reason.unwrap_or_default()),
         }
+    }
+
+    fn told_doubt(&self) -> String {
+        let doubt = self.doubt.as_deref().map(on_one_line);
+        doubt.map_or(String::new(), |doubt| format!(" | {doubt}"))
     }
 
     fn show_args(&self, root: Option<&Path>) -> Vec<OsString> {
@@ -145,16 +171,17 @@ impl Checked {
             true => format!(" | session {}", self.note.session),
             false => String::new(),
         };
-        let command = match self.found.state.is_outdated() {
+        let command = match self.is_outdated() {
             true => command_line(&self.show_args(root)).map(|command| format!(" | {command}")),
             false => None,
         };
         format!(
-            "{} {} {} | {}{session} | {}{}",
+            "{} {} {} | {}{session}{} | {}{}",
             self.note.id,
             self.shown_place(),
             on_one_line(&self.subject()),
             self.state(),
+            self.told_doubt(),
             on_one_line(&self.note.text),
             command.unwrap_or_default(),
         )
@@ -181,10 +208,15 @@ impl Added {
         let lines = self.notes.iter().map(|one| {
             let note = match one.note.snapshot.original {
                 Some(_) => "",
+                None if one.note.is_of_file => "",
                 None => " | its text is too long to keep, so changes in it cannot be shown",
             };
             let (place, subject) = (one.shown_place(), on_one_line(&one.subject()));
-            format!("noted {} | {place} {subject}{note}\n", one.note.id)
+            format!(
+                "noted {} | {place} {subject}{note}{}\n",
+                one.note.id,
+                one.told_doubt()
+            )
         });
         lines.collect()
     }
@@ -537,11 +569,12 @@ impl Comparison {
     pub fn to_text(&self, limits: &Overrides) -> String {
         let one = &self.checked;
         let mut out = format!(
-            "{} | {} {} | {} | session {} | {}\n{}\n",
+            "{} | {} {} | {}{} | session {} | {}\n{}\n",
             one.note.id,
             one.shown_place(),
             on_one_line(&one.subject()),
             one.state(),
+            one.told_doubt(),
             one.note.session,
             time(one.note.updated),
             on_one_line(&one.note.text),

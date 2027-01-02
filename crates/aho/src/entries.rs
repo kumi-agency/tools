@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use ard::model::{Error, ErrorCode};
+use ard::notes::{Evidence, Run};
 use ard::private::{check_owner, create_folder, hide_folder, open, replace, state_folder};
 use ard::reader::on_one_line;
 use serde::{Deserialize, Serialize};
@@ -49,6 +50,10 @@ pub struct Entry {
     pub created_at_ms: u64,
     pub updated_at_ms: u64,
     pub done_at_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Evidence::is_empty")]
+    pub evidence: Evidence,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub doubt: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +71,7 @@ pub struct Draft {
     pub kind: Option<Kind>,
     pub text: String,
     pub replace: Option<u64>,
+    pub run: Option<Run>,
 }
 
 fn usage(message: impl Into<String>) -> Error {
@@ -116,6 +122,10 @@ impl Handover {
             )));
         }
         let now = now_ms();
+        let evidence = Evidence {
+            edit: None,
+            run: draft.run.clone(),
+        };
         let entry = match (draft.replace, draft.kind) {
             (Some(id), kind) => {
                 let index = self.position(id)?;
@@ -124,6 +134,7 @@ impl Handover {
                 text.clone_into(&mut entry.text);
                 entry.updated_at_ms = now;
                 entry.done_at_ms = None;
+                entry.evidence = evidence;
                 entry.clone()
             }
             (None, Some(kind)) => {
@@ -134,6 +145,8 @@ impl Handover {
                     created_at_ms: now,
                     updated_at_ms: now,
                     done_at_ms: None,
+                    evidence,
+                    doubt: None,
                 };
                 self.next += 1;
                 self.entries.push(entry.clone());

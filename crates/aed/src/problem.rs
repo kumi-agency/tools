@@ -21,6 +21,7 @@ pub enum Exit {
 pub enum Code {
     Usage,
     NotFound,
+    Empty,
     Count,
     Ambiguous,
     Overlap,
@@ -38,7 +39,7 @@ pub enum Code {
 impl Code {
     pub fn exit(self) -> Exit {
         match self {
-            Self::NotFound => Exit::NotFound,
+            Self::NotFound | Self::Empty => Exit::NotFound,
             Self::Count | Self::Ambiguous => Exit::Count,
             Self::Changed => Exit::Changed,
             Self::RolledBack => Exit::RolledBack,

@@ -1,14 +1,16 @@
 mod cli;
 mod entries;
+mod evidence;
 mod handover;
 mod hints;
 mod input;
 mod skills;
+mod unsolved;
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use ard::config::{Config, OnInvalid};
@@ -22,8 +24,9 @@ use clap::error::ErrorKind;
 use serde::Serialize;
 
 use cli::{Cli, Command};
-use entries::{Entry, Store};
-use input::{Id, Input};
+use entries::{Entry, Kind, Store};
+use evidence::Judge;
+use input::{Given, Id, Input};
 
 static SESSION: OnceLock<String> = OnceLock::new();
 
@@ -197,7 +200,8 @@ fn run(cli: &Cli) -> Output {
                     args,
                     replace,
                     line,
-                }) => match add(cli, given, args, replace.as_deref(), *line) {
+                    run,
+                }) => match add(cli, given, args, replace.as_deref(), *line, *run) {
                     Ok(output) => Ok(output),
                     Err(not_found) => return with_choices(cli, not_found, args),
                 },
@@ -254,11 +258,13 @@ fn add(
     args: &[OsString],
     replace: Option<&str>,
     line: Option<NonZeroUsize>,
+    run: Option<u64>,
 ) -> Result<Output, NotFound> {
     let config = config(cli)?;
     let session = Session::of_caller(given)?;
-    let input = Input::parse(args, replace, line.map(NonZeroUsize::get))?;
-    let place = place()?;
+    let mut input = Input::parse(args, replace, line.map(NonZeroUsize::get), run)?;
+    let (here, place) = (here()?, place()?);
+    let judge = Judge::new(&here);
     let store = Store::open()?;
     let locked = match input.entries.is_empty() {
         true => None,
@@ -268,25 +274,46 @@ fn add(
     let mut entries = Vec::new();
     if let Some(locked) = &locked {
         let mut kept = locked.read(&session.id)?;
-        for (n, draft) in &input.entries {
-            entries.push(kept.add(draft).map_err(|error| match n {
-                Some(n) => Error {
-                    message: format!("line {n}, so nothing was noted: {}", error.message),
-                    ..error
-                },
-                None => error,
-            })?);
+        for given in &mut input.entries {
+            if let Some(run) = given.run {
+                let kind = given.what.kind;
+                let old = given.what.replace.filter(|_| kind.is_none());
+                let old = old.and_then(|id| kept.find(id).ok());
+                let kind = kind.or(old.map(|old| old.kind));
+                let run = run_for(kind, run, &session.id, &here);
+                given.what.run = Some(run.map_err(|error| given.unproven(error))?);
+            }
+            let added = kept.add(&given.what);
+            let added = added.map_err(|error| given.failed(error))?;
+            let doubt = judge.doubt_of(&added);
+            let evidence = added.evidence.clone().told();
+            entries.push(Entry {
+                doubt,
+                evidence,
+                ..added
+            });
         }
         kept.check_length()?;
         handover = Some(kept);
     }
+    for given in &mut input.notes {
+        if let Some(run) = given.run {
+            let run = evidence::of_run(run, true, &session.id, &here);
+            given.what.run = Some(run.map_err(|error| given.unproven(error))?);
+        }
+    }
     let added = match &input.notes[..] {
         [] => None,
-        [(None, item)] => Some(notes::add(item, given, &config)?),
+        [
+            Given {
+                line: None, what, ..
+            },
+        ] => Some(notes::add(what, given, &config, &judge)?),
         items => {
-            let items = items.iter().map(|(n, item)| (n.unwrap_or(1), item.clone()));
+            let items = items.iter();
+            let items = items.map(|one| (one.line.unwrap_or(1), one.what.clone()));
             let items: Vec<(usize, notes::Item)> = items.collect();
-            Some(notes::add_lines(&items, given, &config)?)
+            Some(notes::add_lines(&items, given, &config, &judge)?)
         }
     };
     if let (Some(locked), Some(handover)) = (&locked, handover) {
@@ -294,7 +321,9 @@ fn add(
     }
     let mut text = String::new();
     for entry in &entries {
-        text += &format!("noted {} | {}\n", entry.id, entry.kind.name());
+        let doubt = entry.doubt.iter().map(|doubt| format!(" | {doubt}"));
+        let doubt = doubt.collect::<String>();
+        text += &format!("noted {} | {}{doubt}\n", entry.id, entry.kind.name());
     }
     text += &added
         .as_ref()
@@ -307,6 +336,16 @@ fn add(
         notes: added.map_or(Vec::new(), |added| added.data()),
     };
     Ok(respond(cli, data, || text))
+}
+
+fn run_for(kind: Option<Kind>, run: u64, session: &str, here: &Path) -> Result<notes::Run, Error> {
+    match kind {
+        Some(kind @ (Kind::Rule | Kind::Next)) => Err(usage(format!(
+            "a '{}' rests on no run; --run is for decision, failed and note",
+            kind.name()
+        ))),
+        kind => evidence::of_run(run, kind != Some(Kind::Failed), session, here),
+    }
 }
 
 fn with_choices(cli: &Cli, not_found: NotFound, args: &[OsString]) -> Output {
@@ -410,7 +449,7 @@ fn list_notes(cli: &Cli) -> Result<Output, Error> {
         skip: *skip,
     };
     let limits = cli.limits();
-    let list = notes::list(&query, &config(cli)?)?;
+    let list = notes::list(&query, &config(cli)?, &Judge::new(&here()?))?;
     let errors = list.errors().iter();
     let errors: String = errors.map(|error| format!("error: {error}\n")).collect();
     let code = match errors.is_empty() {
@@ -451,8 +490,18 @@ fn show(cli: &Cli, given: Option<&str>, id: &str) -> Result<Output, Error> {
                 Some(_) => "done",
                 None => entry.kind.name(),
             };
-            return Ok(respond(cli, entry, || {
-                format!("{state}\n{}\n", handover::entry_line(entry))
+            let doubt = Judge::new(&here()?).doubt_of(entry);
+            let run = entry.evidence.run.as_ref();
+            let run = run.map(|run| format!("run {}", run.number));
+            let parts = [Some(state.to_owned()), run, doubt.clone()];
+            let state = parts.into_iter().flatten().collect::<Vec<_>>();
+            let entry = Entry {
+                evidence: entry.evidence.clone().told(),
+                doubt,
+                ..entry.clone()
+            };
+            return Ok(respond(cli, &entry, || {
+                format!("{}\n{}\n", state.join(" | "), handover::entry_line(&entry))
             }));
         }
     };
@@ -462,7 +511,14 @@ fn show(cli: &Cli, given: Option<&str>, id: &str) -> Result<Output, Error> {
     let root = root.transpose()?.map(PathBuf::from);
     let col = col.map(NonZeroUsize::get);
     let limits = cli.limits();
-    let shown = notes::show(&id, root.as_deref(), *skip, col, &config(cli)?)?;
+    let shown = notes::show(
+        &id,
+        root.as_deref(),
+        *skip,
+        col,
+        &config(cli)?,
+        &Judge::new(&here()?),
+    )?;
     Ok(Output::said(match cli.json {
         true => shown.to_envelope(&limits).to_json() + "\n",
         false => shown.to_text(&limits),

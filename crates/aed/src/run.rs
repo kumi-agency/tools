@@ -54,6 +54,7 @@ pub struct Request {
     pub files: Vec<PathBuf>,
     pub given: Vec<PathBuf>,
     pub is_preview: bool,
+    pub may_be_empty: bool,
     pub edits: Option<Vec<Edit>>,
     pub mark: String,
     pub root: Option<PathBuf>,
@@ -234,6 +235,9 @@ fn keep(request: &Request, data: &mut Data, work: Work) -> String {
         2 => "both edits are kept".to_owned(),
         count => format!("all {count} edits are kept"),
     };
+    if request.command == Command::Replace {
+        return format!("{edits}; to correct it: {command} <<'AED'\n");
+    }
     let mark = &request.mark;
     let numbers: Vec<String> = batch.failed.iter().map(usize::to_string).collect();
     let numbers = match numbers.as_slice() {
@@ -370,8 +374,18 @@ fn carry_out(request: &Request, data: &mut Data, work: &mut Work) -> Result<Stri
         }
     };
     let edits = match (&request.edits, request.command) {
+        (Some(edits), Command::Replace) => {
+            work.batch = batch_of(request, edits);
+            edits.clone()
+        }
         (Some(edits), _) => edits.clone(),
-        (None, Command::Retry) => corrected(request, work)?,
+        (None, Command::Retry) => {
+            let edits = corrected(request, work)?;
+            if edits.is_empty() {
+                return give_up(request);
+            }
+            edits
+        }
         (None, Command::Write) => whole_file(request)?,
         (None, _) => read_edits(request, work)?,
     };
@@ -558,7 +572,16 @@ fn whole_file(request: &Request) -> Result<Vec<Edit>, Vec<Problem>> {
         let message = "one file at a time: aed write FILE <<'AED'";
         return Err(vec![Problem::usage(message)]);
     }
-    let text = read_input("give the content on standard input, as in: aed write FILE <<'AED'")?;
+    let text = match request.may_be_empty && io::stdin().is_terminal() {
+        true => String::new(),
+        false => read_input("give the content on standard input, as in: aed write FILE <<'AED'")?,
+    };
+    if text.is_empty() && !request.may_be_empty {
+        let message = "standard input was empty, so what should have filled it may have failed; \
+                       to empty the file on purpose, add --empty";
+        let problem = Problem::new(Code::Empty, message);
+        return Err(vec![problem.in_file(&request.files[0].to_string_lossy())]);
+    }
     let lines = text.lines().map(str::to_owned);
     Ok(vec![Edit {
         index: 1,
@@ -662,6 +685,13 @@ fn take_edits(
     }
 }
 
+fn batch_of(request: &Request, edits: &[Edit]) -> Option<Batch> {
+    let can_be_read = |edit: &Edit| script::finish(&edit.written, DEFAULT_MARK).is_ok();
+    let directory = std::fs::canonicalize(".").ok()?;
+    let is_right = edits.iter().all(can_be_read);
+    is_right.then(|| Batch::new(directory, shown_files(request), edits))
+}
+
 fn shown_files(request: &Request) -> Vec<String> {
     let files = request.files.iter();
     files
@@ -707,10 +737,24 @@ fn corrected(request: &Request, work: &mut Work) -> Result<Vec<Edit>, Vec<Proble
     work.is_unchanged = true;
     let batch = work.batch.insert(batch);
     let corrections = script::parse_corrections(&input, &request.mark)?;
+    if batch.is_given_up_by(&corrections) {
+        return Ok(Vec::new());
+    }
     let edits = batch.corrected(corrections, &request.mark)?;
     *batch = Batch::new(here, shown_files(request), &edits);
     work.is_unchanged = false;
     Ok(edits)
+}
+
+fn give_up(request: &Request) -> Result<String, Vec<Problem>> {
+    let id = request.id.as_deref().unwrap_or_default();
+    match kept::remove(Kind::Batch, id) {
+        Ok(_) => Ok(format!("gave up the edits kept as {id}, nothing written\n")),
+        Err(error) => {
+            let message = format!("the kept edits cannot be removed: {error}");
+            Err(vec![Problem::new(Code::Io, message)])
+        }
+    }
 }
 
 fn save_undo(

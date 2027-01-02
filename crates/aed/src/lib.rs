@@ -14,6 +14,7 @@ pub mod moves;
 pub mod names;
 pub mod nearest;
 pub mod patch;
+pub mod pending;
 pub mod plan;
 pub mod problem;
 pub mod rename;

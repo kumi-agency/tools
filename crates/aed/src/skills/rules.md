@@ -32,7 +32,8 @@ Never changed are `.git`, `.jj` and `.env` files. Lock files and generated ones 
 - A warning of a syntax error means that the change was made and has likely broken the file.
 - `aed` cannot compute new text, such as numbers that count up. Use a script for that.
 
-Exit codes: 0 done, or nothing to change; 1 text not found; 2 mistake in the input, or a file
+Exit codes: 0 done, or nothing to change; 1 text not found, or nothing to
+write; 2 mistake in the input, or a file
 that is protected or cannot be used; 3 other number of matches than expected; 4 file changed
 meanwhile; 5 writing failed, all restored; 6 writing failed, not all restored. Nothing was
 written unless it is 0 or 6.

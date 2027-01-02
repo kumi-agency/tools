@@ -84,17 +84,22 @@ pub fn update(kind: Kind, id: &str, content: &[u8]) -> io::Result<()> {
 }
 
 pub fn load(kind: Kind, id: &str) -> io::Result<Option<Vec<u8>>> {
+    Ok(find(kind, id)?.map(|(_, content)| content))
+}
+
+pub fn find(kind: Kind, id: &str) -> io::Result<Option<(Duration, Vec<u8>)>> {
     if !is_id(id) {
         return Ok(None);
     }
     let directory = private_directory()?;
     clean_up(&directory);
     let path = directory.join(format!("{id}.{}", kind.ending()));
-    if age(&path).is_some_and(|age| age > KEEP) {
+    let age = age(&path).unwrap_or_default();
+    if age > KEEP {
         return Ok(None);
     }
     match fs::read(path) {
-        Ok(content) => Ok(Some(content)),
+        Ok(content) => Ok(Some((age, content))),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }

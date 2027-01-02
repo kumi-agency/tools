@@ -154,6 +154,9 @@ fn every_example_works() {
             assert!(output.status.success(), "{name}: {line}");
             assert_ne!(text(&output.stdout), "", "{name}: {line}");
         };
+        if skill.contains("--run 12") {
+            run("for n in 1 2 3 4 5 6 7 8 9 10 11 12; do ash run 'aid cat < README.md'; done");
+        }
         for block in examples(&skill, "sh") {
             if ["aho-done", "aho-rm", "aho-notes", "aho-show"].contains(&&*name) {
                 run("aho add next a; aho add rule b; aho add note src/a.rs open_file c");

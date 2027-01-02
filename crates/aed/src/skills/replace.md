@@ -13,7 +13,8 @@ aed replace -E 'step\((\d+)\)' 'step($1, 0)' src/a.rs --all
 - The texts can start with a dash. If one is the name of an option, put `--` before both.
 - For text with single quotes or of several lines, use `aed apply`, where nothing has to be
   escaped.
-- Nothing is kept for `aed retry`, since the command is short. `aed undo` works.
+- If it fails, give the whole command again, or only what was wrong to the `aed retry` command that it prints, as for
+  `@@ replace`. `aed undo` works.
 
 ## Arguments and options
 

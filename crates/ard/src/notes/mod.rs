@@ -1,4 +1,5 @@
 mod compare;
+mod evidence;
 mod output;
 mod place;
 mod secret;
@@ -26,6 +27,7 @@ use crate::symbol::{NotFound, pick};
 use snapshot::{Found, Snapshot, Source, State, Target};
 use store::Store;
 
+pub use evidence::{Code, Evidence, Run, Witness};
 pub use output::{Added, Comparison, List, NoteData};
 
 const MAX_TEXT: usize = 300;
@@ -45,6 +47,10 @@ struct Note {
     path: String,
     repository: Option<String>,
     snapshot: Snapshot,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    is_of_file: bool,
+    #[serde(default, skip_serializing_if = "Evidence::is_empty")]
+    evidence: Evidence,
 }
 
 #[derive(Debug)]
@@ -52,6 +58,14 @@ struct Checked {
     note: Note,
     root: PathBuf,
     found: Found,
+    doubt: Option<String>,
+}
+
+impl Checked {
+    fn is_outdated(&self) -> bool {
+        let is_kept = self.note.is_of_file && self.found.state == State::Changed;
+        self.found.state.is_outdated() && !is_kept
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -63,6 +77,7 @@ pub struct Item {
     pub end: Option<usize>,
     pub text: String,
     pub replace: Option<String>,
+    pub run: Option<Run>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -116,6 +131,12 @@ fn usage(message: impl Into<String>) -> Error {
     Error::new(ErrorCode::Usage, message)
 }
 
+impl Note {
+    fn file(&self) -> PathBuf {
+        Path::new(&self.root).join(&self.path)
+    }
+}
+
 impl Item {
     pub fn parse(args: &[OsString], replace: Option<&str>) -> Result<Self, Error> {
         let args: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
@@ -126,8 +147,8 @@ impl Item {
             [path, symbol, text] => (Some(path), Some(symbol), text),
             _ => {
                 return Err(usage(format!(
-                    "a note needs a place and one text in quotes, as in '{0} src/a.rs open_file \
-                     \"TEXT\"' or '{0} src/a.rs:40-80 \"TEXT\"'",
+                    "a note needs a file and one text in quotes, as in '{0} src/a.rs open_file \
+                     \"TEXT\"', '{0} src/a.rs:40-80 \"TEXT\"' or '{0} src/a.rs \"TEXT\"'",
                     Action::Add
                 )));
             }
@@ -166,17 +187,23 @@ fn id_of(text: &str) -> Result<String, Error> {
     }
 }
 
-pub fn add(item: &Item, session: Option<&str>, config: &Config) -> Result<Added, NotFound> {
-    add_all(&[(None, item)], session, config)
+pub fn add(
+    item: &Item,
+    session: Option<&str>,
+    config: &Config,
+    witness: &dyn Witness,
+) -> Result<Added, NotFound> {
+    add_all(&[(None, item)], session, config, witness)
 }
 
 pub fn add_lines(
     items: &[(usize, Item)],
     session: Option<&str>,
     config: &Config,
+    witness: &dyn Witness,
 ) -> Result<Added, Error> {
     let items: Vec<_> = items.iter().map(|(n, item)| (Some(*n), item)).collect();
-    add_all(&items, session, config).map_err(|NotFound { mut error, .. }| {
+    add_all(&items, session, config, witness).map_err(|NotFound { mut error, .. }| {
         if error.code == ErrorCode::Ambiguous {
             error.message += "; add \"line\" with a line of the one that is meant";
         }
@@ -188,6 +215,7 @@ fn add_all(
     items: &[(Option<usize>, &Item)],
     given: Option<&str>,
     config: &Config,
+    witness: &dyn Witness,
 ) -> Result<Added, NotFound> {
     let session = Session::of_caller(given)?;
     let store = Store::open()?;
@@ -195,6 +223,10 @@ fn add_all(
     let mut drafts = Vec::new();
     for (line, item) in items {
         let draft = draft(item, &session, &store, &mut files, config);
+        let draft = draft.map(|(old, mut note)| {
+            note.evidence.edit = witness.edit_missing_in(&note.file());
+            (old, note)
+        });
         drafts.push(draft.map_err(|mut not_found| {
             if let Some(n) = line {
                 let message = &mut not_found.error.message;
@@ -236,6 +268,7 @@ fn add_all(
             reason: None,
         },
         root: note.root.clone().into(),
+        doubt: witness.doubt(&note.evidence, &note.file()),
         note,
     });
     Ok(Added {
@@ -256,7 +289,7 @@ fn draft(
         None => None,
     };
     let now = store::now();
-    let (root, path, snapshot) = match (&item.path, &old) {
+    let (root, path, snapshot, is_of_file) = match (&item.path, &old) {
         (Some(path), _) => new_place(item, path, files, config)?,
         (None, Some(old)) => {
             let given = [item.line, item.start, item.end];
@@ -265,7 +298,7 @@ fn draft(
             }
             let (root, path) = (PathBuf::from(&old.root), PathBuf::from(&old.path));
             let snapshot = same_place(old)?;
-            (root, path, snapshot)
+            (root, path, snapshot, old.is_of_file)
         }
         (None, None) => return Err(usage("the note has no path").into()),
     };
@@ -293,6 +326,11 @@ fn draft(
         },
         repository: repository.as_deref().map(plain).transpose()?,
         snapshot,
+        is_of_file,
+        evidence: Evidence {
+            edit: None,
+            run: item.run.clone(),
+        },
     };
     Ok((old.map(|old| old.id), note))
 }
@@ -341,10 +379,10 @@ fn new_place(
     path: &str,
     files: &mut HashMap<PathBuf, Source>,
     config: &Config,
-) -> Result<(PathBuf, PathBuf, Snapshot), NotFound> {
+) -> Result<(PathBuf, PathBuf, Snapshot, bool), NotFound> {
     let given = names::expand_path(OsStr::new(path))?;
     let Place { path, spans } = Place::parse(&given);
-    let span = span_of(item, &path, &spans)?;
+    let span = span_of(item, &spans)?;
     let (root, inner) = locate(&path)?;
     let whole = root.join(&inner);
     let source = match files.entry(whole.clone()) {
@@ -380,13 +418,31 @@ fn new_place(
                 end: span.end.unwrap_or(total).min(total),
             })
         }
-        _ => unreachable!("span_of() checks it"),
+        (None, None) => {
+            if source.has_symbol(&item.text) {
+                let path = path.display();
+                let message = format!("the text is missing after '{path}' and '{}'", item.text);
+                return Err(usage(message).into());
+            }
+            whole_file(source, &path)?
+        }
+        (Some(_), Some(_)) => unreachable!("span_of() checks it"),
     };
-    Ok((root, inner, snapshot))
+    let is_of_file = item.symbol.is_none() && span.is_none();
+    Ok((root, inner, snapshot, is_of_file))
 }
 
-fn span_of(item: &Item, path: &Path, spans: &[Span]) -> Result<Option<Span>, Error> {
-    let shown = path.display();
+fn whole_file(source: &Source, path: &Path) -> Result<Snapshot, Error> {
+    match source.total() {
+        0 => Err(usage(format!(
+            "'{}' is empty, so there is nothing to note about it",
+            path.display()
+        ))),
+        end => Ok(source.snap_lines(Lines { start: 1, end })),
+    }
+}
+
+fn span_of(item: &Item, spans: &[Span]) -> Result<Option<Span>, Error> {
     let named = match (item.start, item.end) {
         (Some(start), end) => Some(Span { start, end }),
         (None, Some(_)) => return Err(usage("'end' needs a 'start'")),
@@ -404,11 +460,7 @@ fn span_of(item: &Item, path: &Path, spans: &[Span]) -> Result<Option<Span>, Err
     };
     match (&item.symbol, span) {
         (Some(_), Some(_)) => Err(usage("give either lines or a name, not both")),
-        (None, None) => Err(usage(format!(
-            "a note is about a part of a file: add the name of a symbol after '{shown}', or lines, \
-             as in '{shown}:40-80'"
-        ))),
-        (None, Some(_)) if item.line.is_some() => Err(usage(
+        (None, _) if item.line.is_some() => Err(usage(
             "--line selects one of several symbols, so give a name",
         )),
         (None, Some(Span { start, end })) if start == 0 || end.is_some_and(|end| end < start) => {
@@ -454,6 +506,7 @@ fn check(notes: Vec<Note>, root: Option<&Path>) -> Vec<Checked> {
     let found = in_parallel(&files, |((root, path), notes)| {
         let source = open(root, path);
         let found = notes.iter().map(|note| match &source {
+            Ok(source) if note.is_of_file => note.snapshot.find_file(source),
             Ok(source) => note.snapshot.find(source),
             Err(found) => found.clone(),
         });
@@ -466,6 +519,7 @@ fn check(notes: Vec<Note>, root: Option<&Path>) -> Vec<Checked> {
             root: root.clone(),
             note,
             found,
+            doubt: None,
         })
     });
     checked.collect()
@@ -514,7 +568,14 @@ fn other_root(dir: &Path) -> Result<PathBuf, Error> {
     Ok(place::top(&place::whole(dir)).to_owned())
 }
 
-pub fn list(query: &Query, config: &Config) -> Result<List, Error> {
+fn judge(checked: &mut [Checked], witness: &dyn Witness) {
+    for one in checked {
+        let file = one.root.join(&one.note.path);
+        one.doubt = witness.doubt(&one.note.evidence, &file);
+    }
+}
+
+pub fn list(query: &Query, config: &Config, witness: &dyn Witness) -> Result<List, Error> {
     let mut sessions: Vec<Session> = Vec::new();
     for id in &query.sessions {
         let session = Session::of_caller(Some(id))?;
@@ -567,6 +628,7 @@ pub fn list(query: &Query, config: &Config) -> Result<List, Error> {
         }
     }
     let mut checked = check(notes, root.as_deref());
+    judge(&mut checked, witness);
     checked.sort_by_cached_key(|one| {
         let start = one
             .found
@@ -574,7 +636,7 @@ pub fn list(query: &Query, config: &Config) -> Result<List, Error> {
             .map_or(one.note.snapshot.start, |now| now.start);
         let number: u64 = one.note.id[1..].parse().unwrap_or_default();
         let place = (one.root.clone(), one.note.path.clone(), start);
-        (one.found.state.is_outdated(), place, number)
+        (one.doubt.is_none(), one.is_outdated(), place, number)
     });
     let mut errors = read.errors;
     errors.sort();
@@ -597,12 +659,14 @@ pub fn show(
     skip: usize,
     col: Option<usize>,
     config: &Config,
+    witness: &dyn Witness,
 ) -> Result<Comparison, Error> {
     let session = Session::of_caller(None)?;
     let store = Store::open()?;
     let note = existing(&store, &id_of(id)?)?;
     let other = root.map(other_root).transpose()?;
     let mut checked = check(vec![note], other.as_deref());
+    judge(&mut checked, witness);
     let checked = checked.remove(0);
     let source = open(&checked.root, &checked.note.path).ok();
     Comparison::new(checked, source.as_ref(), session, root, (skip, col), config)

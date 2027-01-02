@@ -9,7 +9,7 @@ use aed::names;
 use aed::problem::Problem;
 use aed::report;
 use aed::run::{self, Command, Request, Response};
-use aed::script::{Count, DEFAULT_MARK, Edit, Op, Search, Target, Written};
+use aed::script::{Count, DEFAULT_MARK, Edit, Form, Op, Search, Target, Written};
 use clap::Parser;
 use clap::error::ErrorKind;
 
@@ -117,6 +117,9 @@ enum Subcommand {
         #[arg(help = "The file")]
         #[arg(value_name = "FILE")]
         file: PathBuf,
+        #[arg(help = "Allow standard input to be empty, which empties the file")]
+        #[arg(long)]
+        empty: bool,
     },
     #[command(about = "Rename a word in files and directories")]
     #[command(override_usage = "aed rename [OPTIONS] OLD NEW PATH...")]
@@ -407,6 +410,7 @@ fn request(cli: Cli) -> Result<Request, (Problem, bool)> {
     let mut given_id = None;
     let mut names = None;
     let mut is_preview = false;
+    let mut may_be_empty = false;
     let (command, files, more_files) = match cli.command {
         Subcommand::Apply(input) => {
             mark = input.mark;
@@ -465,6 +469,19 @@ fn request(cli: Cli) -> Result<Request, (Problem, bool)> {
                 is_last: false,
             };
             let new = lines(&new);
+            let written = Written {
+                keyword: if regex { "regex" } else { "replace" }.to_owned(),
+                argument: match count {
+                    Count::Exactly(1) => String::new(),
+                    Count::Exactly(count) => count.to_string(),
+                    Count::All => "all".to_owned(),
+                },
+                parts: vec![
+                    (String::new(), search.text.clone()),
+                    ("with".to_owned(), new.clone()),
+                ],
+                form: Form::default(),
+            };
             edits = Some(vec![Edit {
                 index: 1,
                 line: 0,
@@ -474,11 +491,14 @@ fn request(cli: Cli) -> Result<Request, (Problem, bool)> {
                 } else {
                     Op::Replace(search, new)
                 },
-                written: Written::default(),
+                written,
             }]);
             (Command::Replace, files, more_files)
         }
-        Subcommand::Write { file } => (Command::Write, vec![file], Vec::new()),
+        Subcommand::Write { file, empty } => {
+            may_be_empty = empty;
+            (Command::Write, vec![file], Vec::new())
+        }
         Subcommand::Rename {
             old,
             new,
@@ -497,6 +517,7 @@ fn request(cli: Cli) -> Result<Request, (Problem, bool)> {
         files: files.into_iter().chain(more_files).collect(),
         given: Vec::new(),
         is_preview,
+        may_be_empty,
         edits,
         mark,
         root: cli.root,

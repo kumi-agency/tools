@@ -156,6 +156,74 @@ fn a_place_can_be_given_later() {
 }
 
 #[test]
+fn a_replacement_that_did_not_fit_is_kept_as_well() {
+    let workspace = Workspace::with(&[("a.txt", b"x = 1\nx = 1\n"), ("b.txt", b"x = 1\n")]);
+    let output = workspace.run(&["replace", "= 1", "= 2", "a.txt", "b.txt"], "");
+    assert_eq!(output.exit, 3);
+    let args = workspace.retry_args(&output);
+    let last = format!(
+        "the edit is kept; to correct it: aed retry {} a.txt b.txt <<'AED'\n",
+        args[1]
+    );
+    assert!(output.error.ends_with(&last), "{}", output.error);
+    let done = workspace.run(&args, "@@ replace all\n");
+    assert_eq!(done.exit, 0, "{}", done.text());
+    assert_eq!(workspace.text("a.txt"), "x = 2\nx = 2\n");
+    assert_eq!(workspace.text("b.txt"), "x = 2\n");
+
+    let output = workspace.run(&["replace", "-E", r"x = (\d)$", "y = $1", "b.txt"], "");
+    assert_eq!(output.exit, 0, "{}", output.text());
+    let output = workspace.run(&["replace", "-E", r"x = (\d)$", "y = $1", "b.txt"], "");
+    assert_eq!(output.exit, 1);
+    workspace.put("b.txt", "x = 7\n");
+    let done = retry(&workspace, &output, "");
+    assert_eq!(done.exit, 0, "{}", done.text());
+    assert_eq!(workspace.text("b.txt"), "y = 7\n");
+
+    workspace.put("b.txt", "a\nb\n");
+    let output = workspace.run(&["replace", "--count", "2", "a\nb", "", "b.txt"], "");
+    let done = retry(&workspace, &output, "@@ replace 1\n");
+    assert_eq!(done.exit, 0, "{}", done.text());
+    assert!(!workspace.text("b.txt").contains('a'));
+
+    let output = workspace.run(&["replace", "zz", "y", "b.txt", "--json"], "");
+    assert_eq!(output.json()["data"]["retry"][1], "retry");
+    for args in [
+        ["replace", "a", "b", "../b.txt"],
+        ["replace", "a", "b", ".env"],
+    ] {
+        let output = workspace.run(&args, "");
+        assert!(!output.error.contains("aed retry"), "{}", output.error);
+    }
+}
+
+#[test]
+fn edits_that_are_all_dropped_are_given_up() {
+    let workspace = Workspace::with(&[("a.txt", b"a\n")]);
+    let output = workspace.apply(&["a.txt"], "@@ append\nx\n@@ delete\nzzz\n");
+    let args = workspace.retry_args(&output);
+    let wrong = workspace.run(&args, "@@ drop 1\n@@ drop 3\n");
+    assert_eq!(wrong.exit, 2, "{}", wrong.text());
+    let done = workspace.run(&args, "@@ drop 1\n@@ drop 2\n");
+    assert_eq!(done.exit, 0, "{}", done.text());
+    let id = &args[1];
+    let message = format!("gave up the edits kept as {id}, nothing written\n");
+    assert_eq!(done.text(), message);
+    assert_eq!(workspace.text("a.txt"), "a\n");
+    let gone = workspace.run(&args, "");
+    assert!(
+        gone.error.contains("no edits are kept as"),
+        "{}",
+        gone.error
+    );
+
+    let output = workspace.run(&["replace", "zzz", "y", "a.txt"], "");
+    let args = workspace.retry_args(&output);
+    let json = workspace.run(&[&args[..], &["--json".to_owned()]].concat(), "@@ drop 1\n");
+    assert_eq!(json.json()["ok"], true, "{}", json.out);
+}
+
+#[test]
 fn a_correction_stays_in_its_place() {
     let text = "def f():\n    x = 1\ndef g():\n    x = 1\n    y = 20\n";
     let workspace = Workspace::with(&[("a.py", text.as_bytes())]);

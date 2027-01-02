@@ -2,6 +2,7 @@
 
 #[path = "../../../ard/tests/common/repo.rs"]
 pub mod repo;
+pub mod work;
 
 use std::env;
 use std::io::Write;

@@ -5,6 +5,11 @@ use std::path::PathBuf;
 use ard::config::{Overrides, parse_limit};
 use clap::Parser;
 
+fn parse_run(text: &str) -> Result<u64, String> {
+    let number = text.strip_prefix('#').unwrap_or(text).parse();
+    number.map_err(|_| "it is no number of a run, such as 12".to_owned())
+}
+
 #[derive(Parser)]
 #[command(
     about = "Agent handover: show where the work stands, and keep what would have to be found out again"
@@ -44,12 +49,13 @@ pub enum Command {
         override_usage = "aho add [OPTIONS] <rule|decision|failed|next> <TEXT>\n       \
                           aho add [OPTIONS] note <FILE> <NAME> <TEXT>\n       \
                           aho add [OPTIONS] note <FILE:LINES> <TEXT>\n       \
+                          aho add [OPTIONS] note <FILE> <TEXT>\n       \
                           aho add [OPTIONS] --replace <ID> <TEXT>\n       \
                           aho add [OPTIONS] -"
     )]
     Add {
         #[arg(
-            help = "The kind and the text, which '-' reads from standard input. For a note, also what it is about: a file and the name of a symbol or section in it, or lines, as in a.rs:40-80. Or only '-' for several from standard input"
+            help = "The kind and the text, which '-' reads from standard input. For a note, also what it is about: a file and the name of a symbol or section in it, or lines, as in a.rs:40-80; without these, it is about the whole file. Or only '-' for several from standard input"
         )]
         #[arg(required = true, value_name = "ARGS")]
         args: Vec<OsString>,
@@ -65,6 +71,12 @@ pub enum Command {
         )]
         #[arg(long, value_name = "N", value_parser = parse_limit)]
         line: Option<NonZeroUsize>,
+
+        #[arg(
+            help = "The run of ash that shows it, as in 12. If that has failed, nothing is noted, except by 'failed'; once the code changes, 'aho' says so. For decision, failed and note"
+        )]
+        #[arg(long, value_name = "N", value_parser = parse_run)]
+        run: Option<u64>,
     },
 
     #[command(about = "Mark a 'next' as done")]

@@ -20,8 +20,14 @@ const MAX_ORIGINAL: usize = 64 * 1024;
 #[serde(transparent)]
 pub struct Print(String);
 
+impl From<Print> for String {
+    fn from(print: Print) -> Self {
+        print.0
+    }
+}
+
 impl Print {
-    fn of<'a>(parts: impl Iterator<Item = &'a [u8]>) -> Self {
+    pub fn of<'a>(parts: impl Iterator<Item = &'a [u8]>) -> Self {
         const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
         let mut hash: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
         let mut count = 0;
@@ -215,6 +221,10 @@ impl Source {
         Ok(named)
     }
 
+    pub fn has_symbol(&self, name: &str) -> bool {
+        self.named(name).is_ok_and(|named| !named.is_empty())
+    }
+
     fn lines_of(&self, symbol: &Symbol) -> Lines {
         let end = symbol.end.clamp(1, self.total().max(1));
         Lines {
@@ -321,6 +331,19 @@ fn only(named: &[(Kind, Lines)], kind: &str) -> Option<Lines> {
 }
 
 impl Snapshot {
+    pub fn find_file(&self, source: &Source) -> Found {
+        let lines = source.all();
+        let is_same = self.end == lines.end && source.print_of(lines) == self.text;
+        Found {
+            state: match is_same {
+                true => State::Same,
+                false => State::Changed,
+            },
+            now: (lines.end > 0).then_some(lines),
+            reason: None,
+        }
+    }
+
     pub fn length(&self) -> usize {
         self.end + 1 - self.start
     }

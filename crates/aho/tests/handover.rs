@@ -1,116 +1,15 @@
 mod common;
 
 use std::fs;
+#[cfg(unix)]
 use std::path::PathBuf;
-use std::process::{Command, Output};
 use std::time::{Duration, SystemTime};
 
-use common::repo::Repo;
-use common::{aho, directory, finish, isolate, json_error, printed, real, text};
+use common::work::{CHECK, Work};
+use common::{directory, printed, real, text};
 use serde_json::{Value, json};
 
 const HEAD: &str = "[aho] where the work stands, read just now; it wins over anything older\n";
-const CHECK: &str = "aid cat < ../log; aid fail 101";
-const LOG: &str = "test reads_a ... FAILED\ntest reads_b ... ok\n\ntest result: FAILED. 1 passed; \
-                   1 failed; finished in 0.1s\n";
-
-struct Work {
-    root: PathBuf,
-}
-
-impl Drop for Work {
-    fn drop(&mut self) {
-        if !std::thread::panicking() {
-            let _ = fs::remove_dir_all(&self.root);
-        }
-    }
-}
-
-impl Work {
-    fn new(test: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("aho-{test}-{}", std::process::id()));
-        for folder in ["a", "b", "tmp"] {
-            fs::create_dir_all(root.join(folder)).unwrap();
-        }
-        let root = real(&root);
-        let repo = Repo {
-            root: root.join("a"),
-        };
-        repo.run("git", &["init", "--quiet", "--initial-branch=main"]);
-        repo.write("one.txt", "1\n");
-        repo.write("two.txt", "1\n");
-        repo.run("git", &["add", "--all"]);
-        repo.run("git", &["commit", "--quiet", "--message=x"]);
-        let work = Self { root };
-        work.put("log", LOG);
-        work
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        name.split('/')
-            .fold(self.root.clone(), |path, part| path.join(part))
-    }
-
-    fn shown(&self, name: &str) -> String {
-        self.path(name).display().to_string()
-    }
-
-    fn put(&self, name: &str, text: &str) {
-        fs::write(self.path(name), text).unwrap();
-    }
-
-    fn prepare(&self, command: &mut Command, dir: &str) {
-        isolate(command);
-        command
-            .current_dir(self.path(dir))
-            .env("ASH_SESSION", "one")
-            .env("ARD_STATE_DIR", self.path("state/ard"))
-            .env("AHO_STATE_DIR", self.path("state/aho"));
-        for name in ["TMPDIR", "TMP", "TEMP"] {
-            command.env(name, self.path("tmp"));
-        }
-    }
-
-    fn command(&self, args: &[&str]) -> Command {
-        let mut command = aho(args);
-        self.prepare(&mut command, "a");
-        command
-    }
-
-    fn call(&self, args: &[&str]) -> Output {
-        self.command(args).output().unwrap()
-    }
-
-    fn run(&self, args: &[&str]) -> String {
-        printed(&self.call(args), args)
-    }
-
-    fn json(&self, args: &[&str]) -> Value {
-        let json = self.run(&[args, &["--json"]].concat());
-        serde_json::from_str(&json).unwrap()
-    }
-
-    fn given(&self, args: &[&str], input: &str) -> Output {
-        finish(self.command(args), input)
-    }
-
-    fn fails(&self, args: &[&str], code: &str, message: &str) {
-        let json = json_error(&self.call(&[args, &["--json"]].concat()), code);
-        let found = json["error"]["message"].as_str().unwrap();
-        assert!(found.contains(message), "{found}");
-    }
-
-    fn ash(&self, args: &[&str]) -> Output {
-        let mut command = Command::new("ash");
-        command.args(args);
-        self.prepare(&mut command, "a");
-        finish(command, "")
-    }
-
-    fn state(&self) -> PathBuf {
-        self.path("state/aho/sessions/one.json")
-    }
-}
 
 #[test]
 fn it_tells_where_the_work_stands() {
@@ -396,6 +295,19 @@ fn the_lines_of_a_new_file_are_in_the_sum() {
     let all = work.run(&[]);
     let changed = format!("changed in {}: 2 files, +4 -0\n", work.shown("a"));
     assert!(all.contains(&changed), "{all}");
+}
+
+#[test]
+fn paths_are_those_of_the_workspace_wherever_it_is_called() {
+    let work = Work::new("below");
+    fs::create_dir(work.path("a/empty")).unwrap();
+    work.put("a/one.txt", "1\n2\n");
+    work.put("a/new.txt", "1\n");
+    let mut command = work.command(&[]);
+    command.current_dir(work.path("a/empty"));
+    let all = printed(&command.output().unwrap(), &[]);
+    let changed = "\n  one.txt +1 -0\n  new.txt +1 -0 added\n";
+    assert!(all.contains(changed), "{all}");
 }
 
 #[test]

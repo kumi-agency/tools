@@ -32,10 +32,38 @@ impl Id {
     }
 }
 
+pub struct Given<T> {
+    pub line: Option<usize>,
+    pub run: Option<u64>,
+    pub what: T,
+}
+
+impl<T> Given<T> {
+    pub fn failed(&self, error: Error) -> Error {
+        match self.line {
+            Some(n) => Error {
+                message: format!("line {n}, so nothing was noted: {}", error.message),
+                ..error
+            },
+            None => error,
+        }
+    }
+
+    pub fn unproven(&self, error: Error) -> Error {
+        match self.line {
+            Some(_) => self.failed(error),
+            None => Error {
+                message: format!("nothing was noted: {}", error.message),
+                ..error
+            },
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Input {
-    pub entries: Vec<(Option<usize>, Draft)>,
-    pub notes: Vec<(Option<usize>, Item)>,
+    pub entries: Vec<Given<Draft>>,
+    pub notes: Vec<Given<Item>>,
 }
 
 #[derive(Deserialize)]
@@ -49,6 +77,7 @@ struct Object {
     line: Option<usize>,
     start: Option<usize>,
     end: Option<usize>,
+    run: Option<u64>,
 }
 
 fn usage(message: impl Into<String>) -> Error {
@@ -65,12 +94,15 @@ impl Input {
         args: &[OsString],
         replace: Option<&str>,
         line: Option<usize>,
+        run: Option<u64>,
     ) -> Result<Self, Error> {
         let words: Option<Vec<&str>> = args.iter().map(|arg| arg.to_str()).collect();
         let words = words.ok_or_else(|| usage("an argument is no plain text"))?;
         if words == ["-"] && replace.is_none() {
-            if line.is_some() {
-                return Err(usage("with '-', 'line' belongs to the JSON of each note"));
+            if line.is_some() || run.is_some() {
+                return Err(usage(
+                    "with '-', 'line' and 'run' belong to the JSON of each entry or note",
+                ));
             }
             return Self::parse_lines(&standard_input()?);
         }
@@ -80,14 +112,19 @@ impl Input {
         let is_note = first == NOTE && words.len() > 1;
         let rest = &args[usize::from(is_note || kind.is_some())..];
         let mut input = Self::default();
+        let note = |item| Given {
+            line: None,
+            run,
+            what: Item { line, ..item },
+        };
         match (replace, kind) {
             (Some(Id::Note(id)), None) => {
                 let item = Item::parse(&with_text(rest)?, Some(&id))?;
-                input.notes.push((None, Item { line, ..item }));
+                input.notes.push(note(item));
             }
             (None, None) if is_note => {
                 let item = Item::parse(&with_text(rest)?, None)?;
-                input.notes.push((None, Item { line, ..item }));
+                input.notes.push(note(item));
             }
             (Some(Id::Note(id)), Some(_)) => {
                 return Err(usage(format!(
@@ -118,8 +155,13 @@ impl Input {
                     kind,
                     text,
                     replace,
+                    run: None,
                 };
-                input.entries.push((None, draft));
+                input.entries.push(Given {
+                    line: None,
+                    run,
+                    what: draft,
+                });
             }
         }
         Ok(input)
@@ -138,7 +180,7 @@ impl Input {
             }
             if can_go_on
                 && line.starts_with([' ', '\t'])
-                && let Some((_, draft)) = input.entries.last_mut()
+                && let Some(Given { what: draft, .. }) = input.entries.last_mut()
             {
                 draft.text.push('\n');
                 draft.text += line.trim_start();
@@ -172,8 +214,13 @@ impl Input {
                 kind: Some(kind),
                 text: rest.trim().to_owned(),
                 replace: None,
+                run: None,
             };
-            input.entries.push((Some(n), draft));
+            input.entries.push(Given {
+                line: Some(n),
+                run: None,
+                what: draft,
+            });
         }
         match input.entries.is_empty() && input.notes.is_empty() {
             true => Err(usage("standard input has no entries or notes")),
@@ -209,8 +256,13 @@ impl Object {
                     Some(Id::Entry(id)) => Some(id),
                     _ => None,
                 },
+                run: None,
             };
-            input.entries.push((Some(n), draft));
+            input.entries.push(Given {
+                line: Some(n),
+                run: self.run,
+                what: draft,
+            });
         } else {
             let item = Item {
                 path: self.path,
@@ -223,8 +275,13 @@ impl Object {
                     Some(Id::Note(id)) => Some(id),
                     _ => None,
                 },
+                run: None,
             };
-            input.notes.push((Some(n), item));
+            input.notes.push(Given {
+                line: Some(n),
+                run: self.run,
+                what: item,
+            });
         }
         Ok(())
     }

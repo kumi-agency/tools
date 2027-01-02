@@ -468,8 +468,8 @@ fn several_notes_are_written_together_or_not_at_all() {
             "line 5, so nothing was noted: it is no entry or note: unknown field `txt`",
         ),
         (
-            "{\"path\":\"src/a.rs\",\"text\":\"d\"}",
-            "a note is about a part of a file",
+            "{\"path\":\"src/a.rs\",\"text\":\"last\"}",
+            "the text is missing after 'src/a.rs' and 'last'",
         ),
         ("nothing", "line 5, so nothing was noted: it does not start"),
     ] {
@@ -483,6 +483,50 @@ fn several_notes_are_written_together_or_not_at_all() {
     assert!(printed(&replaced, &[]).starts_with("noted n2 |"));
     assert_eq!(project.json(&["notes"])["data"]["total"], 3);
     json_error(&add("", &["--json"]), "usage");
+}
+
+#[test]
+fn a_note_without_a_place_is_about_the_whole_file() {
+    let project = project("file");
+    let noted = project.run(&["add", "note", "src/a.rs", "the only place that opens files"]);
+    assert_eq!(noted, "noted n1 | src/a.rs the file\n");
+    let line = |state: &str| {
+        format!("\nn1 src/a.rs the file | {state} | the only place that opens files\n")
+    };
+    let list = project.run(&["notes"]);
+    assert!(list.ends_with(&line("same")), "{list}");
+    project.edit("tries < 3", "tries < 5");
+    let list = project.run(&["notes"]);
+    assert!(
+        list.ends_with(&line("the file has changed since")),
+        "{list}"
+    );
+    let all = project.run(&[]);
+    assert!(
+        all.contains("\nnote n1 src/a.rs: the only place that opens files\n"),
+        "{all}"
+    );
+    let shown = project.run(&["show", "n1"]);
+    assert!(shown.contains("+\t    while tries < 5 {\n"), "{shown}");
+    let note = project.only();
+    assert_eq!(
+        (&note["is_of_file"], &note["state"]),
+        (&json!(true), &json!("changed"))
+    );
+
+    project.run(&["add", "--replace", "n1", "one of two"]);
+    let list = project.run(&["notes"]);
+    assert!(
+        list.contains("n1 src/a.rs the file | same | one of two\n"),
+        "{list}"
+    );
+    fs::write(project.repo.root.join("src/a.rs"), "").unwrap();
+    let list = project.run(&["notes"]);
+    assert!(list.contains(" | the file has changed since | "), "{list}");
+    project.fails(&["add", "note", "src/a.rs", "x y"], "usage", "is empty");
+    fs::remove_file(project.repo.root.join("src/a.rs")).unwrap();
+    let list = project.run(&["notes"]);
+    assert!(list.contains("| missing, so outdated: no such file | one of two | aho show n1\n"));
 }
 
 #[test]
@@ -525,9 +569,9 @@ fn what_cannot_be_noted_is_refused() {
     project.fails(&["add", "note", "a.bin:1", "x"], "binary", "a.bin");
     project.fails(&["add", "note", "a.ipynb:1", "x"], "usage", "is a notebook");
     project.fails(
-        &["add", "note", "src/a.rs", "x"],
+        &["add", "note", "src/a.rs", "open_file"],
         "usage",
-        "a note is about a part of a file",
+        "the text is missing after 'src/a.rs' and 'open_file'",
     );
     project.fails(
         &["add", "note", "src/a.rs:5-2", "x"],
@@ -552,7 +596,7 @@ fn what_cannot_be_noted_is_refused() {
     project.fails(
         &["add", "note", "src/a.rs", "last"],
         "usage",
-        "a note is about a part",
+        "the text is missing after",
     );
     project.fails(
         &["add", "note", "src/a.rs", "last", "two", "words"],

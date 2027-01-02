@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+aed.workspace = true
 ard = { workspace = true, features = ["rust", "python", "typescript", "javascript", "go", "c", "cpp", "java", "csharp", "ruby", "kotlin", "swift", "shell", "markdown"] }
 ash.workspace = true
 clap = { workspace = true, features = ["suggestions"] }

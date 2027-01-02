@@ -31,6 +31,7 @@ dependencies = [
 name = "aho"
 version = "0.5.1"
 dependencies = [
+ "aed",
  "ard",
  "ash",
  "clap",

@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use ard::config::OnInvalid;
 use ard::session::Source;
@@ -16,6 +15,8 @@ use ash::text::ash;
 use serde::Serialize;
 
 use crate::entries::{Entry, Handover, Kind, Store, shown};
+use crate::evidence::{Judge, inside, modified_at};
+use crate::unsolved::failed_and_not_run_again;
 
 pub const MAX_CHARS: usize = 6000;
 const MAX_WORKSPACES: usize = 4;
@@ -24,7 +25,8 @@ const MAX_RUNS: usize = 200;
 const MAX_CHECKS: usize = 4;
 const MAX_FILES: usize = 20;
 const MAX_FAILED: usize = 5;
-const MAX_NEWER: usize = 3;
+pub const MAX_NEWER: usize = 3;
+const MAX_UNSOLVED: usize = 3;
 const MAX_DONE: usize = 5;
 const COMMAND: usize = 100;
 
@@ -41,6 +43,10 @@ pub struct Data {
     expired: Option<Lost>,
     workspaces: Vec<Workspace>,
     checks: Vec<Check>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    failed_before: Vec<Check>,
+    #[serde(skip)]
+    has_more_failed_before: bool,
     jobs: Vec<Job>,
     slots: Vec<Slot>,
     notes: Vec<Note>,
@@ -115,6 +121,8 @@ struct Note {
     start: Option<usize>,
     symbol: Option<String>,
     text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    doubt: Option<String>,
 }
 
 struct Known {
@@ -154,9 +162,10 @@ pub fn read(session: ard::session::Session, current: &Path) -> Result<Data, ard:
     let known = known(&session.id, current);
     let ash = known.session.as_ref();
     let workspaces = workspaces(current, ash);
-    let checks = ash.map_or(Vec::new(), |(session, state)| {
-        checks(session, state, &workspaces)
-    });
+    let (checks, (failed_before, has_more_failed_before)) = ash
+        .map(|(session, state)| checks(session, state, &workspaces))
+        .unwrap_or_default();
+    let judge = Judge::new(current);
     let written_at_ms = kept.as_ref().map(|kept| kept.written_at_ms);
     let (changed_since, runs_since) = match written_at_ms.filter(|_| has_entries) {
         Some(written) => (
@@ -171,11 +180,11 @@ pub fn read(session: ard::session::Session, current: &Path) -> Result<Data, ard:
             .map(|(name, slot)| Slot::new(name, &slot.dir.shown()))
             .collect()
     });
-    let (notes, outdated_notes, mut problems) = notes(&session.id, &here);
+    let (notes, outdated_notes, mut problems) = notes(&session.id, &here, &judge);
     problems.extend(known.problem);
     Ok(Data {
         written_at_ms,
-        entries: kept.map_or(Vec::new(), |kept: Handover| kept.entries),
+        entries: kept.map_or(Vec::new(), |kept: Handover| judged(kept.entries, &judge)),
         changed_since,
         runs_since,
         other_session: other_session.map(|(session, written_at_ms)| Other {
@@ -189,6 +198,8 @@ pub fn read(session: ard::session::Session, current: &Path) -> Result<Data, ard:
         jobs: ash.map_or(Vec::new(), |(session, state)| jobs(session, state)),
         workspaces,
         checks,
+        failed_before,
+        has_more_failed_before,
         slots,
         notes,
         outdated_notes,
@@ -196,6 +207,15 @@ pub fn read(session: ard::session::Session, current: &Path) -> Result<Data, ard:
         session: session.id,
         session_source: session.source,
     })
+}
+
+fn judged(entries: Vec<Entry>, judge: &Judge) -> Vec<Entry> {
+    let entries = entries.into_iter().map(|entry| Entry {
+        doubt: judge.doubt_of(&entry),
+        evidence: entry.evidence.clone().told(),
+        ..entry
+    });
+    entries.collect()
 }
 
 pub fn place(dir: &Path) -> &Path {
@@ -297,14 +317,10 @@ fn changes(current: &Path, top: &Path) -> Option<Workspace> {
         |count: fn(&diff::FileData) -> Option<usize>| data.files.iter().filter_map(count).sum();
     let (added, removed): (usize, usize) = (of(|file| file.added), of(|file| file.removed));
     let files = data.files.into_iter().map(|file| {
-        let path = current.join(&file.path);
-        let inside = path.strip_prefix(top).ok();
-        let inside = inside.map(|path| path.display().to_string());
-        let changed = path.metadata().and_then(|found| found.modified()).ok();
-        let changed = changed.and_then(|time| time.duration_since(UNIX_EPOCH).ok());
+        let path = inside(current, top, &file.path);
         File {
-            changed_at: changed.map(|time| time.as_millis() as u64),
-            path: inside.unwrap_or(file.path),
+            changed_at: modified_at(&top.join(&path)),
+            path,
             status: file.status,
             added: file.added,
             removed: file.removed,
@@ -326,16 +342,24 @@ fn ago(then: u64) -> String {
     }
 }
 
-fn checks(session: &Session, state: &State, workspaces: &[Workspace]) -> Vec<Check> {
+fn checks(
+    session: &Session,
+    state: &State,
+    workspaces: &[Workspace],
+) -> (Vec<Check>, (Vec<Check>, bool)) {
     let mut records = rerun::latest(session, state, MAX_CHECKS);
     records.sort_by_key(|record| std::cmp::Reverse(record.job.run));
-    records
-        .into_iter()
-        .map(|record| check(&record, workspaces))
-        .collect()
+    let unsolved = failed_and_not_run_again(session, state, &records, MAX_UNSOLVED + 1);
+    let has_more = unsolved.len() > MAX_UNSOLVED;
+    let unsolved = unsolved.iter().take(MAX_UNSOLVED);
+    let unsolved = unsolved.map(|record| check(record, &[], true));
+    let last = records
+        .iter()
+        .map(|record| check(record, workspaces, false));
+    (last.collect(), (unsolved.collect(), has_more))
 }
 
-fn check(record: &Record, workspaces: &[Workspace]) -> Check {
+fn check(record: &Record, workspaces: &[Workspace], is_unsolved: bool) -> Check {
     let target = Target::new(&record.job, record.now());
     let command = target
         .secrets
@@ -351,9 +375,10 @@ fn check(record: &Record, workspaces: &[Workspace]) -> Check {
     let newer = files.flat_map(|one| &one.files);
     let newer = newer.filter(|file| file.changed_at.is_some_and(|time| time > ended));
     let newer: Vec<String> = newer.map(|file| file.path.clone()).collect();
-    let failed = match target.outcome.is_ok() || target.is_open() {
-        true => Vec::new(),
-        false => {
+    let has_failed = is_unsolved || !(target.outcome.is_ok() || target.is_open());
+    let failed = match has_failed {
+        false => Vec::new(),
+        true => {
             let found = errors::find(record.job.log.as_path(), dir).unwrap_or_default();
             let names = found.failed_tests.into_iter().map(|test| test.name);
             names
@@ -376,8 +401,9 @@ fn check(record: &Record, workspaces: &[Workspace]) -> Check {
     if !failed.is_empty() {
         line += &format!("; failed: {}", first_of(&failed, MAX_FAILED));
     }
-    if !target.outcome.is_ok() && !target.is_open() {
-        line += &format!(" ({})", ash(&format!("log {}", target.run)));
+    if has_failed {
+        let next = if is_unsolved { "again" } else { "log" };
+        line += &format!(" ({})", ash(&format!("{next} {}", target.run)));
     }
     if !newer.is_empty() {
         let files = first_of(&newer, MAX_NEWER);
@@ -418,7 +444,7 @@ fn jobs(session: &Session, state: &State) -> Vec<Job> {
     .collect()
 }
 
-fn notes(session: &str, here: &Path) -> (Vec<Note>, usize, Vec<String>) {
+fn notes(session: &str, here: &Path, judge: &Judge) -> (Vec<Note>, usize, Vec<String>) {
     let query = notes::Query {
         sessions: vec![session.to_owned()],
         ..notes::Query::default()
@@ -426,23 +452,24 @@ fn notes(session: &str, here: &Path) -> (Vec<Note>, usize, Vec<String>) {
     let Some(limits) = limits() else {
         return Default::default();
     };
-    let list = match notes::list(&query, &limits) {
+    let list = match notes::list(&query, &limits, judge) {
         Ok(list) => list,
         Err(error) => return (Vec::new(), 0, vec![error.message]),
     };
     let mut found = Vec::new();
     let mut outdated = 0;
     for one in list.all_notes() {
-        if one.state.is_outdated() {
+        if one.is_outdated && one.doubt.is_none() {
             outdated += 1;
             continue;
         }
         found.push(Note {
             path: relative(&Path::new(&one.root).join(&one.path), here),
             id: one.id,
-            start: one.start,
-            symbol: one.symbol,
+            start: one.start.filter(|_| !one.is_of_file),
+            symbol: one.symbol.filter(|_| !one.is_of_file),
             text: one.text,
+            doubt: one.doubt,
         });
     }
     (found, outdated, list.errors().to_vec())
@@ -464,7 +491,7 @@ fn listed(slots: &[Slot]) -> String {
     names.collect::<Vec<_>>().join(" | ")
 }
 
-fn first_of(items: &[String], max: usize) -> String {
+pub fn first_of(items: &[String], max: usize) -> String {
     let shown = items.iter().take(max).cloned().collect::<Vec<_>>();
     match items.len().saturating_sub(max) {
         0 => shown.join(", "),
@@ -528,8 +555,10 @@ impl Data {
             }
             lines.push(line);
         }
+        lines.extend(self.in_doubt());
         for kind in Kind::ALL {
-            let entries: Vec<&Entry> = self.open().filter(|entry| entry.kind == kind).collect();
+            let entries = self.open().filter(|entry| entry.doubt.is_none());
+            let entries: Vec<&Entry> = entries.filter(|entry| entry.kind == kind).collect();
             if !entries.is_empty() {
                 lines.push(kind.name().to_owned());
                 lines.extend(entries.into_iter().map(entry_line));
@@ -554,6 +583,31 @@ impl Data {
             ));
         }
         lines
+    }
+
+    fn in_doubt(&self) -> Vec<String> {
+        let entries = self.open().filter_map(|entry| {
+            let doubt = entry.doubt.as_ref()?;
+            let start = format!("  {} {} | {doubt} | ", entry.id, entry.kind.name());
+            Some(start + &shown(&entry.text, "    "))
+        });
+        let notes = self.notes.iter().filter_map(|note| {
+            let doubt = note.doubt.as_ref()?;
+            let place = self.placed(note);
+            Some(format!("  {} {place} | {doubt} | {}", note.id, note.text))
+        });
+        let mut lines: Vec<String> = entries.chain(notes).collect();
+        if !lines.is_empty() {
+            lines.insert(0, "in doubt".to_owned());
+        }
+        lines
+    }
+
+    fn placed(&self, note: &Note) -> String {
+        let line = note.start.map_or(String::new(), |line| format!(":{line}"));
+        let symbol = note.symbol.as_ref();
+        let symbol = symbol.map_or(String::new(), |name| format!(" {name}"));
+        format!("{}{line}{symbol}", self.named(&note.path))
     }
 
     fn found(&self) -> Vec<String> {
@@ -602,6 +656,11 @@ impl Data {
         }
         let checks = self.checks.iter();
         lines.extend(checks.map(|check| format!("last check: {}", check.line)));
+        let failed = self.failed_before.iter();
+        lines.extend(failed.map(|check| format!("failed, not run again: {}", check.line)));
+        if self.has_more_failed_before {
+            lines.push("more checks failed before that and did not run again".to_owned());
+        }
         lines.extend(self.jobs.iter().map(|job| format!("job: {}", job.line)));
         if !self.slots.is_empty() {
             lines.push(format!("names: {}", listed(&self.slots)));
@@ -619,17 +678,9 @@ impl Data {
             let command = crate::aho("notes");
             lines.push(format!("{count} about code that has changed: {command}"));
         }
-        let noted = self.notes.iter().map(|note| {
-            let line = note.start.map_or(String::new(), |line| format!(":{line}"));
-            let symbol = note.symbol.as_ref();
-            let symbol = symbol.map_or(String::new(), |name| format!(" {name}"));
-            format!(
-                "note {} {}{line}{symbol}: {}",
-                note.id,
-                self.named(&note.path),
-                note.text
-            )
-        });
+        let sure = self.notes.iter().filter(|note| note.doubt.is_none());
+        let noted =
+            sure.map(|note| format!("note {} {}: {}", note.id, self.placed(note), note.text));
         lines.extend(noted);
         lines
     }

@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use ard::session::Session;
 use serde::{Deserialize, Serialize};
 
+use crate::guard;
 use crate::kept::{self, Kind};
 use crate::names;
 use crate::problem::{Code, Problem};
@@ -13,6 +15,8 @@ const VERSION: u32 = 1;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Batch {
     version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
     pub directory: PathBuf,
     pub files: Vec<String>,
     #[serde(default)]
@@ -34,6 +38,13 @@ fn list(numbers: &[usize]) -> String {
     numbers.join(", ")
 }
 
+fn moved_to(written: &Written) -> Option<String> {
+    match script::finish(written, "@@") {
+        Ok(Op::Move { to, .. }) => to,
+        _ => None,
+    }
+}
+
 impl Batch {
     pub fn new(directory: PathBuf, files: Vec<String>, edits: &[Edit]) -> Self {
         let kept = edits.iter().map(|edit| Kept {
@@ -46,6 +57,7 @@ impl Batch {
         });
         let mut batch = Self {
             version: VERSION,
+            session: Session::of_caller(None).ok().map(|session| session.id),
             directory,
             edits: kept.collect(),
             names: BTreeMap::new(),
@@ -67,12 +79,41 @@ impl Batch {
         else {
             return Ok(None);
         };
-        let batch: Self =
-            serde_json::from_slice(&content).map_err(|error| failed(error.to_string()))?;
+        Self::read(&content).map(Some).map_err(failed)
+    }
+
+    pub fn read(content: &[u8]) -> Result<Self, String> {
+        let batch: Self = serde_json::from_slice(content).map_err(|error| error.to_string())?;
         if batch.version != VERSION {
-            return Err(failed("another version of aed has kept them".to_owned()));
+            return Err("another version of aed has kept them".to_owned());
         }
-        Ok(Some(batch))
+        Ok(batch)
+    }
+
+    fn is_at(&self, shown: &str, file: &Path) -> bool {
+        let shown = Path::new(shown);
+        let named = names::split(shown).and_then(|(name, rest)| {
+            let directory = self.names.get(name)?;
+            Some(directory.join(rest))
+        });
+        let whole = named.unwrap_or_else(|| self.directory.join(shown));
+        guard::real(&whole).is_some_and(|real| real == file)
+    }
+
+    pub fn names_file(&self, file: &Path) -> bool {
+        self.files.iter().any(|shown| self.is_at(shown, file))
+    }
+
+    pub fn edits_of(&self, file: &Path) -> impl Iterator<Item = &Written> {
+        let is_named = self.names_file(file);
+        let is_about = move |edit: &&Kept| {
+            let is_from = match &edit.target {
+                Target::Path(path) => self.is_at(path, file),
+                Target::Only | Target::Every => is_named,
+            };
+            is_from || moved_to(&edit.written).is_some_and(|path| self.is_at(&path, file))
+        };
+        self.edits.iter().filter(is_about).map(|edit| &edit.written)
     }
 
     pub fn other_name(&self, paths: &[PathBuf]) -> Option<(String, PathBuf, PathBuf)> {
@@ -127,11 +168,21 @@ impl Batch {
             if let Target::Path(path) = &edit.target {
                 paths.push(path.clone());
             }
-            if let Ok(Op::Move { to: Some(to), .. }) = script::finish(&edit.written, "@@") {
-                paths.push(to);
-            }
+            paths.extend(moved_to(&edit.written));
         }
         paths
+    }
+
+    pub fn is_given_up_by(&self, corrections: &Corrections) -> bool {
+        let kept = self.edits.iter().map(|edit| edit.index);
+        let mut all = kept.chain(self.missing.iter().copied());
+        let is_dropped = |index| {
+            corrections
+                .dropped
+                .iter()
+                .any(|(_, number)| *number == index)
+        };
+        corrections.drafts.is_empty() && !corrections.dropped.is_empty() && all.all(is_dropped)
     }
 
     pub fn corrected(
